@@ -187,6 +187,9 @@ eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 eventFrame:RegisterEvent("QUEST_WATCH_UPDATE")
 eventFrame:RegisterEvent("QUEST_LOG_CRITERIA_UPDATE")
 eventFrame:RegisterEvent("QUEST_POI_UPDATE")
+eventFrame:RegisterEvent("PLAYER_XP_UPDATE")
+eventFrame:RegisterEvent("UPDATE_EXHAUSTION")
+eventFrame:RegisterEvent("UPDATE_FACTION")
 
 local refreshQueued = false
 local trackerRefreshQueued = false
@@ -233,6 +236,9 @@ end
 local function ScheduleRefresh(forceTrackerRebuild)
     ScheduleTrackerRefresh(forceTrackerRebuild)
     ScheduleQuestLogRefresh()
+    if FQL.ScheduleStatusBarRefresh then
+        FQL:ScheduleStatusBarRefresh()
+    end
 end
 
 FQL.ScheduleTrackerRefresh = ScheduleTrackerRefresh
@@ -336,6 +342,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         FQL:CreateMainFrame()
         pcall(FQL.CreateOptionsPanel, FQL)
         ScheduleTrackerRefresh()
+        if FQL.ScheduleStatusBarRefresh then
+            FQL:ScheduleStatusBarRefresh()
+        end
         return
     end
 
@@ -377,6 +386,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
 
     if event == "GROUP_ROSTER_UPDATE" then
         ScheduleQuestLogRefresh()
+        return
+    end
+
+    if event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" or event == "UPDATE_FACTION" then
+        if FQL.ScheduleStatusBarRefresh then
+            FQL:ScheduleStatusBarRefresh()
+        end
         return
     end
 

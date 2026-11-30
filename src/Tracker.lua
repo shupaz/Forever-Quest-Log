@@ -1044,9 +1044,6 @@ local function ShowOverflowQuestContextMenu(block, questID, logIndex, title)
                 end
             end)
             rootDescription:CreateButton("Open Quest Details", function()
-                if _G.WorldMapFrame and _G.WorldMapFrame:IsShown() and CanChangeFrame(_G.WorldMapFrame) and HideUIPanel then
-                    pcall(HideUIPanel, _G.WorldMapFrame)
-                end
                 if FQL.OpenToQuest then
                     FQL:OpenToQuest(questID)
                 end
@@ -1154,9 +1151,6 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
                 ShowOverflowQuestContextMenu(self, clickQID, self.logIndex, self.questTitle or ("Quest " .. tostring(clickQID)))
                 return
             elseif button == "LeftButton" then
-                if _G.WorldMapFrame and _G.WorldMapFrame:IsShown() and CanChangeFrame(_G.WorldMapFrame) and HideUIPanel then
-                    pcall(HideUIPanel, _G.WorldMapFrame)
-                end
                 if FQL.OpenToQuest then
                     FQL:OpenToQuest(clickQID)
                 end
@@ -1322,11 +1316,11 @@ function FQL:ApplyTrackerStyle(tracker)
             if not curScale or math.abs(curScale - tScale) > 0.005 then
                 pcall(_G.ObjectiveTrackerFrame.SetScale, _G.ObjectiveTrackerFrame, tScale)
             end
+            if _G.ObjectiveTrackerFrame.Header and _G.ObjectiveTrackerFrame.Header.Text then
+                ApplyFontToFontString(_G.ObjectiveTrackerFrame.Header.Text, fontPath)
+            end
         else
             self._needsTrackerCombatRefresh = true
-        end
-        if _G.ObjectiveTrackerFrame.Header and _G.ObjectiveTrackerFrame.Header.Text then
-            ApplyFontToFontString(_G.ObjectiveTrackerFrame.Header.Text, fontPath)
         end
     elseif tracker and CanChangeFrame(tracker) then
         local curScale = SafeNum(tracker:GetScale())
@@ -2397,9 +2391,6 @@ local function HandleTrackerQuestClick(block, mouseButton)
         local qid = block and (block.id or block.questID)
         qid = SafeNum(qid)
         if qid and qid > 0 then
-            if WorldMapFrame and WorldMapFrame:IsShown() and CanChangeFrame(WorldMapFrame) and HideUIPanel then
-                pcall(HideUIPanel, WorldMapFrame)
-            end
             if FQL and FQL.OpenToQuest then
                 FQL:OpenToQuest(qid)
             end
@@ -2428,27 +2419,47 @@ local function HookSingleTrackerModule(tracker)
 
     if tracker.EndLayout then
         hooksecurefunc(tracker, "EndLayout", function(self)
+            if InCombatLockdown and InCombatLockdown() then
+                FQL._needsTrackerCombatRefresh = true
+                return
+            end
             FQL:ApplyTrackerZoneLayout(self)
         end)
     elseif tracker.LayoutContents then
         hooksecurefunc(tracker, "LayoutContents", function(self)
+            if InCombatLockdown and InCombatLockdown() then
+                FQL._needsTrackerCombatRefresh = true
+                return
+            end
             FQL:ApplyTrackerZoneLayout(self)
         end)
     end
 
     if tracker.Update then
         hooksecurefunc(tracker, "Update", function(self, _, dirtyUpdate)
-            if dirtyUpdate and not (InCombatLockdown and InCombatLockdown()) then
-                FQL:ApplyTrackerZoneLayout(self)
+            if dirtyUpdate then
+                if InCombatLockdown and InCombatLockdown() then
+                    FQL._needsTrackerCombatRefresh = true
+                else
+                    FQL:ApplyTrackerZoneLayout(self)
+                end
             end
         end)
     end
 
     if type(tracker.OnBlockHeaderClick) == "function" and not ts.headerClickHooked then
         ts.headerClickHooked = true
-        hooksecurefunc(tracker, "OnBlockHeaderClick", function(_, block, mouseButton)
-            HandleTrackerQuestClick(block, mouseButton)
-        end)
+        local origOnBlockHeaderClick = tracker.OnBlockHeaderClick
+        tracker.OnBlockHeaderClick = function(self, block, mouseButton, ...)
+            if mouseButton == "LeftButton" and not (IsModifiedClick and IsModifiedClick()) then
+                local qid = SafeNum(block and (block.id or block.questID))
+                if qid and qid > 0 and FQL and FQL.OpenToQuest then
+                    FQL:OpenToQuest(qid)
+                    return
+                end
+            end
+            return origOnBlockHeaderClick(self, block, mouseButton, ...)
+        end
     end
 end
 
@@ -2472,6 +2483,10 @@ local function SetupObjectiveTrackerHooks()
         containerHooked = true
         if _G.ObjectiveTrackerFrame.Update then
             hooksecurefunc(_G.ObjectiveTrackerFrame, "Update", function()
+                if InCombatLockdown and InCombatLockdown() then
+                    FQL._needsTrackerCombatRefresh = true
+                    return
+                end
                 if _G.QuestObjectiveTracker then
                     FQL:ApplyTrackerZoneLayout(_G.QuestObjectiveTracker)
                 end

@@ -7,6 +7,7 @@ local CanChangeFrame = FQL.CanChangeFrame
 -- ============================================================
 
 local function SetQuestLogCVarClosed()
+    if InCombatLockdown and InCombatLockdown() then return end
     if not shupazForeverQuestLogDB or shupazForeverQuestLogDB.hideMapQuestLog == false then return end
     if C_CVar and C_CVar.GetCVar and C_CVar.SetCVar then
         if C_CVar.GetCVar("questLogOpen") ~= "0" then
@@ -33,6 +34,7 @@ end
 local hookedMapFrames = {}
 
 local function SuppressMapQuestLog()
+    if InCombatLockdown and InCombatLockdown() then return end
     if shupazForeverQuestLogDB and shupazForeverQuestLogDB.hideMapQuestLog == false then
         local toggle = GetMapSidePanelToggle()
         if toggle then
@@ -65,6 +67,7 @@ local function SuppressMapQuestLog()
         if not hookedMapFrames[toggle] then
             hookedMapFrames[toggle] = true
             toggle:HookScript("OnShow", function(self)
+                if InCombatLockdown and InCombatLockdown() then return end
                 if not shupazForeverQuestLogDB or shupazForeverQuestLogDB.hideMapQuestLog == false then return end
                 self:SetAlpha(0)
                 if CanChangeFrame(self) then
@@ -86,6 +89,7 @@ local function SuppressMapQuestLog()
         if not hookedMapFrames[_G.QuestMapFrame] then
             hookedMapFrames[_G.QuestMapFrame] = true
             _G.QuestMapFrame:HookScript("OnShow", function(self)
+                if InCombatLockdown and InCombatLockdown() then return end
                 if not shupazForeverQuestLogDB or shupazForeverQuestLogDB.hideMapQuestLog == false then return end
                 SetQuestLogCVarClosed()
                 self:SetAlpha(0)

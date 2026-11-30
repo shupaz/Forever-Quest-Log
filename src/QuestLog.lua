@@ -536,7 +536,7 @@ local function GetPanelRightEdge(frameName, f, info, myScale)
 end
 
 local function HookPanelHideOnce(f)
-    if not f or hookedBlizzardPanels[f] or type(f.HookScript) ~= "function" then return end
+    if not f or f == _G.WorldMapFrame or hookedBlizzardPanels[f] or type(f.HookScript) ~= "function" then return end
     hookedBlizzardPanels[f] = true
     f:HookScript("OnShow", function()
         if FQL.frame and IsFrameShownSafe(FQL.frame) then
@@ -548,13 +548,6 @@ local function HookPanelHideOnce(f)
             FQL:UpdateDefaultPanelPosition()
         end
     end)
-    if f == _G.WorldMapFrame then
-        f:HookScript("OnSizeChanged", function()
-            if FQL.frame and IsFrameShownSafe(FQL.frame) then
-                FQL:UpdateDefaultPanelPosition()
-            end
-        end)
-    end
 end
 
 local function GetActiveBlizzardPanels()
@@ -597,40 +590,6 @@ local function GetActiveBlizzardPanels()
     end
 
     return narrowPanels, widePanels
-end
-
-function FQL:PrepareForDefaultPanelOpen()
-    if shupazForeverQuestLogDB and shupazForeverQuestLogDB.useDefaultPosition == false then
-        return
-    end
-    if InCombatLockdown and InCombatLockdown() then
-        return
-    end
-
-    local narrowPanels, widePanels = GetActiveBlizzardPanels()
-
-    for _, entry in ipairs(widePanels) do
-        if CanChangeFrame(entry.frame) then
-            if HideUIPanel then
-                pcall(HideUIPanel, entry.frame)
-            else
-                pcall(entry.frame.Hide, entry.frame)
-            end
-        end
-    end
-
-    if #narrowPanels >= 2 then
-        for i = 2, #narrowPanels do
-            local f = narrowPanels[i].frame
-            if CanChangeFrame(f) then
-                if HideUIPanel then
-                    pcall(HideUIPanel, f)
-                else
-                    pcall(f.Hide, f)
-                end
-            end
-        end
-    end
 end
 
 function FQL:UpdateDefaultPanelPosition()
@@ -845,7 +804,6 @@ function FQL:CreateMainFrame()
         PlayOpenSound()
         FQL:SetupDefaultPanelHooks()
         if not shupazForeverQuestLogDB or shupazForeverQuestLogDB.useDefaultPosition ~= false then
-            FQL:PrepareForDefaultPanelOpen()
             FQL:UpdateDefaultPanelPosition()
         end
         FQL:Refresh()

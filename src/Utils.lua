@@ -31,6 +31,24 @@ local DB_DEFAULTS = {
     trackerScale = 1.0,
     trackerFont = "DEFAULT",
     trackerFontScale = 1.0,
+    enhanceExpBar = true,
+    xpBarAlwaysShowText = false,
+    xpBarFont = "DEFAULT",
+    xpBarFontSize = 14,
+    xpBarFontOutline = "OUTLINE",
+    xpBarFormat = "XP: {cur} / {max} ({%}) Need: {need}({need%}) | Rested: {rested}({rested%}) | Quests: +{qxp} ({q%})",
+    xpBarShowQuestPreview = true,
+    xpBarQuestPreviewColor = "GOLD",
+    xpBarQuestPreviewAlpha = 1.0,
+    xpBarQuestPreviewR = 1.00,
+    xpBarQuestPreviewG = 0.82,
+    xpBarQuestPreviewB = 0.15,
+    enhanceRepBar = true,
+    repBarAlwaysShowText = true,
+    repBarFont = "DEFAULT",
+    repBarFontSize = 14,
+    repBarFontOutline = "OUTLINE",
+    repBarFormat = "{name} ({standing}): {cur} / {max} ({%})  |  Need: {need}({need%})",
 }
 FQL.DB_DEFAULTS = DB_DEFAULTS
 
@@ -1258,32 +1276,8 @@ local function ShowQuestOnWorldMap(questID)
         pcall(SetCVar, "miniWorldMap", "1")
     end
 
-    if WorldMapFrame and WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized() then
-        if WorldMapFrame.BorderFrame and WorldMapFrame.BorderFrame.MaximizeMinimizeFrame and WorldMapFrame.BorderFrame.MaximizeMinimizeFrame.Minimize then
-            pcall(WorldMapFrame.BorderFrame.MaximizeMinimizeFrame.Minimize, WorldMapFrame.BorderFrame.MaximizeMinimizeFrame)
-        elseif WorldMapFrame.Minimize then
-            pcall(WorldMapFrame.Minimize, WorldMapFrame)
-        end
-    end
-
     if C_Map and C_Map.OpenWorldMap then
         pcall(C_Map.OpenWorldMap, mapID)
-    elseif ToggleWorldMap then
-        if not (WorldMapFrame and WorldMapFrame:IsShown()) then
-            pcall(ToggleWorldMap)
-        end
-        if mapID and WorldMapFrame and WorldMapFrame.SetMapID then
-            pcall(WorldMapFrame.SetMapID, WorldMapFrame, mapID)
-        end
-    end
-
-    -- Ensure WorldMapFrame is minimized if OpenWorldMap restored maximized state
-    if WorldMapFrame and WorldMapFrame.IsMaximized and WorldMapFrame:IsMaximized() then
-        if WorldMapFrame.BorderFrame and WorldMapFrame.BorderFrame.MaximizeMinimizeFrame and WorldMapFrame.BorderFrame.MaximizeMinimizeFrame.Minimize then
-            pcall(WorldMapFrame.BorderFrame.MaximizeMinimizeFrame.Minimize, WorldMapFrame.BorderFrame.MaximizeMinimizeFrame)
-        elseif WorldMapFrame.Minimize then
-            pcall(WorldMapFrame.Minimize, WorldMapFrame)
-        end
     end
 
     -- Keep Forever Quest Log open side-by-side with the small World Map

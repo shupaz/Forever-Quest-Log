@@ -16,5 +16,6 @@ src\Utils.lua
 src\Hooks.lua
 src\QuestLog.lua
 src\Tracker.lua
+src\StatusBars.lua
 src\Options.lua
 src\Init.lua
