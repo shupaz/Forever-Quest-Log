@@ -4,6 +4,19 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.14] - 2026-12-03
+
+### Added
+- **Quest Text Contrast Support**: Integrated WoW's built-in **Quest Text Contrast** accessibility setting (**Options → Accessibility → Interface → Quest Text Contrast**, CVar `questTextContrast`) into the standalone Quest Log detail pane (`src/QuestLog.lua`, `src/Init.lua`). Supports all 5 presets (`0` Default, `1` Light 1, `2` Light 2, `3` Light 3, `4` Dark) using Blizzard's accessibility parchment/dark atlases with matching inset borders, `Stone`/`Parchment` material text colors, adjusted drop shadows, high-contrast `(Complete)` / `(Failed)` / completed-objective colors, reward card styling, and instant live updates on `CVAR_UPDATE` and `VARIABLES_LOADED`.
+- **Enhanced XP & Reputation Bars**: Added `src/StatusBars.lua` and an **Enhance XP and Reputation bars** section in AddOn Options (`src/Options.lua`) with customizable format strings (`{cur}`, `{max}`, `{%}`, `{need}`, `{need%}`, `{rested}`, `{rested%}`, `{qxp}`, `{q%}`, `{lvl}`, `{name}`, `{standing}`), Always Show Text toggles, font/size/outline controls, and a Completed Quest XP Bar Overlay with customizable color and opacity.
+
+### Fixed
+- **In-Combat Objective Tracker Updates & Quest Item Looting**: Fixed the Objective Tracker reverting/breaking when looting quest items or updating quest objectives during combat (`src/Tracker.lua`). Replaced the blanket combat bailout with `CanRelayoutTrackerInCombat()` so FQL immediately re-applies zone headers, collapsed zones, sorting, difficulty colors, overflow blocks, and scrollbar right after Blizzard's `EndLayout` on the same frame whenever tracker frames are unprotected, while safely deferring relayout to `PLAYER_REGEN_ENABLED` if any protected frame is present.
+- **Objective Tracker Taint & Attachment Tracking**: Removed direct writes to Blizzard's `block.height` (moved compact completed-quest height and hidden-line restoration to private weak-keyed `BState` tables), coordinated `BeginLayout` / `EndLayout` / `Update` hooks so early-returned `Update` calls no longer strip custom overlays, skipped `_G.ObjectiveTrackerFrame` scale changes during combat lockdown, guarded mousewheel hooks with `CanChangeFrame`, and tracked `b.addedRegions` and `GetAttribute("questID")` so quest item buttons, timer bars, and progress bars always stay paired with their quest blocks.
+- **Combat Lockdown & Frame Taint Hardening**: Guarded World Map quest-log suppression hooks against combat lockdown and redirected `QuestMapFrame_OpenToQuestDetails` directly to the standalone Quest Log (`src/Hooks.lua`), moved `src/StatusBars.lua` frame metadata into private weak-keyed state tables (`BarState`, `TextState`, `hookedBars`), and routed native tracker block right-clicks cleanly to the custom context menu without mutating World Map panels.
+
+---
+
 ## [v1.0.13] - 2026-11-21
 
 ### Fixed

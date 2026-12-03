@@ -1,6 +1,7 @@
 local ADDON_NAME, FQL = ...
 
 local SafeNum                    = FQL.SafeNum
+local SafeStr                    = FQL.SafeStr
 local DB_DEFAULTS                = FQL.DB_DEFAULTS
 local CHAR_DEFAULTS              = FQL.CHAR_DEFAULTS
 local SuppressMapQuestLog        = FQL.SuppressMapQuestLog
@@ -190,6 +191,8 @@ eventFrame:RegisterEvent("QUEST_POI_UPDATE")
 eventFrame:RegisterEvent("PLAYER_XP_UPDATE")
 eventFrame:RegisterEvent("UPDATE_EXHAUSTION")
 eventFrame:RegisterEvent("UPDATE_FACTION")
+eventFrame:RegisterEvent("CVAR_UPDATE")
+eventFrame:RegisterEvent("VARIABLES_LOADED")
 
 local refreshQueued = false
 local trackerRefreshQueued = false
@@ -360,6 +363,32 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         return
     end
 
+    if event == "VARIABLES_LOADED" then
+        if FQL.ApplyQuestTextContrast then
+            FQL:ApplyQuestTextContrast(nil, true)
+            if FQL.frame and FQL.frame:IsShown() then
+                FQL:RefreshQuestDetail()
+            end
+        end
+        return
+    end
+
+    if event == "CVAR_UPDATE" then
+        local cvarName = SafeStr and SafeStr(arg1)
+        if cvarName then
+            local lower = cvarName:lower()
+            if lower == "questtextcontrast" or lower == "quest_text_contrast" then
+                if FQL.ApplyQuestTextContrast then
+                    FQL:ApplyQuestTextContrast(SafeNum and SafeNum(arg2), true)
+                    if FQL.frame and FQL.frame:IsShown() then
+                        FQL:RefreshQuestDetail()
+                    end
+                end
+            end
+        end
+        return
+    end
+
     if event == "PLAYER_ENTERING_WORLD" then
         if FQL._needsBindingUpdate then
             UpdateKeybindOverrides()
@@ -369,6 +398,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         end
         SuppressMapQuestLog()
         SetupObjectiveTrackerHooks()
+        if FQL.ApplyQuestTextContrast then
+            FQL:ApplyQuestTextContrast()
+        end
         ScheduleRefresh()
         return
     end

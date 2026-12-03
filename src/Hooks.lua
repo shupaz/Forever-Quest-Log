@@ -151,6 +151,20 @@ local function SetupMapAndBindingHooks()
         end)
     end
 
+    if type(_G.QuestMapFrame_OpenToQuestDetails) == "function" and not FQL._origOpenToQuestDetails then
+        FQL._origOpenToQuestDetails = _G.QuestMapFrame_OpenToQuestDetails
+        _G.QuestMapFrame_OpenToQuestDetails = function(questID, ...)
+            if not shupazForeverQuestLogDB or shupazForeverQuestLogDB.hideMapQuestLog ~= false then
+                local qid = FQL.SafeNum and FQL.SafeNum(questID)
+                if qid and qid > 0 and FQL.OpenToQuest then
+                    FQL:OpenToQuest(qid)
+                    return
+                end
+            end
+            return FQL._origOpenToQuestDetails(questID, ...)
+        end
+    end
+
     if type(_G.CloseAllWindows) == "function" then
         hooksecurefunc("CloseAllWindows", function()
             if FQL.frame and FQL.frame:IsShown() then

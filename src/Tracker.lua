@@ -662,6 +662,13 @@ local function CollectTrackerBlocksAndAttachments(tracker, questToZone, titleToQ
         if b.itemButton then AddAttachment(entry, b.itemButton) end
         if b.rightEdgeFrame then AddAttachment(entry, b.rightEdgeFrame) end
         if b.groupFinderButton then AddAttachment(entry, b.groupFinderButton) end
+        if type(b.addedRegions) == "table" then
+            for reg in pairs(b.addedRegions) do
+                if type(reg) == "table" and reg.GetObjectType then
+                    AddAttachment(entry, reg)
+                end
+            end
+        end
     end
 
     local function ScanChildrenForAttachments(parentFrame)
@@ -671,6 +678,10 @@ local function CollectTrackerBlocksAndAttachments(tracker, questToZone, titleToQ
                 local cQuestID = SafeNum(child.questID)
                 if not cQuestID and type(child.GetQuestID) == "function" then
                     local ok, id = pcall(child.GetQuestID, child)
+                    if ok then cQuestID = SafeNum(id) end
+                end
+                if not cQuestID and type(child.GetAttribute) == "function" then
+                    local ok, id = pcall(child.GetAttribute, child, "questID")
                     if ok then cQuestID = SafeNum(id) end
                 end
                 if cQuestID and blocksByQuestID[cQuestID] then
@@ -895,21 +906,44 @@ local function ApplyBlockHeaderColor(block, qid, qMeta)
         ColorizeFontString(block.HeaderButton:GetFontString())
     end
 
-    if qMeta and qMeta.completeState == 1 and not CustomOverflowBlocks[block] and type(block.usedLines) == "table" then
-        local hidAny = false
-        for _, line in pairs(block.usedLines) do
-            if type(line) == "table" and line.Hide then
-                pcall(line.Hide, line)
-                hidAny = true
+    if not CustomOverflowBlocks[block] then
+        local bs = BS(block)
+        if qMeta and qMeta.completeState == 1 and type(block.usedLines) == "table" then
+            local hidAny = false
+            local hiddenLines = bs.hiddenLines
+            if not hiddenLines then
+                hiddenLines = {}
+                bs.hiddenLines = hiddenLines
             end
-        end
-        if hidAny and block.HeaderText and block.HeaderText.GetStringHeight then
-            local hdrH = SafeNum(block.HeaderText:GetStringHeight()) or 14
-            local compactH = math.max(16, hdrH + 4)
-            block.height = compactH
-            BS(block).height = compactH
-            if CanChangeFrame(block) and block.SetHeight then
-                pcall(block.SetHeight, block, compactH)
+            for _, line in pairs(block.usedLines) do
+                if type(line) == "table" and line.Hide and CanChangeFrame(line) then
+                    pcall(line.Hide, line)
+                    hiddenLines[line] = true
+                    hidAny = true
+                end
+            end
+            if hidAny and block.HeaderText and block.HeaderText.GetStringHeight then
+                local hdrH = SafeNum(block.HeaderText:GetStringHeight()) or 14
+                local hasItemBtn = (block.ItemButton and block.ItemButton.IsShown and block.ItemButton:IsShown())
+                local minCompactH = hasItemBtn and 26 or 16
+                local compactH = math.max(minCompactH, hdrH + 4)
+                bs.compactHeight = compactH
+                bs.height = compactH
+                if CanChangeFrame(block) and block.SetHeight then
+                    pcall(block.SetHeight, block, compactH)
+                end
+            else
+                bs.compactHeight = nil
+            end
+        else
+            bs.compactHeight = nil
+            if bs.hiddenLines and type(block.usedLines) == "table" then
+                for _, line in pairs(block.usedLines) do
+                    if bs.hiddenLines[line] and type(line) == "table" and line.Show and CanChangeFrame(line) then
+                        pcall(line.Show, line)
+                    end
+                end
+                bs.hiddenLines = nil
             end
         end
     end
@@ -1046,11 +1080,6 @@ local function ShowOverflowQuestContextMenu(block, questID, logIndex, title)
             rootDescription:CreateButton("Open Quest Details", function()
                 if FQL.OpenToQuest then
                     FQL:OpenToQuest(questID)
-                end
-            end)
-            rootDescription:CreateButton("Open Quest Map", function()
-                if FQL.ShowQuestOnWorldMap then
-                    FQL.ShowQuestOnWorldMap(questID)
                 end
             end)
             rootDescription:CreateButton("Untrack", function()
@@ -1310,19 +1339,23 @@ function FQL:ApplyTrackerStyle(tracker)
     if tScale > MAX_SCALE then tScale = MAX_SCALE end
     local fontPath = self:GetTrackerFontPath()
 
+    local inCombat = (InCombatLockdown and InCombatLockdown()) and true or false
     if _G.ObjectiveTrackerFrame then
-        if CanChangeFrame(_G.ObjectiveTrackerFrame) then
+        if not inCombat and CanChangeFrame(_G.ObjectiveTrackerFrame) then
             local curScale = SafeNum(_G.ObjectiveTrackerFrame:GetScale())
-            if not curScale or math.abs(curScale - tScale) > 0.005 then
+            if curScale and math.abs(curScale - tScale) > 0.005 then
                 pcall(_G.ObjectiveTrackerFrame.SetScale, _G.ObjectiveTrackerFrame, tScale)
             end
-            if _G.ObjectiveTrackerFrame.Header and _G.ObjectiveTrackerFrame.Header.Text then
+            if fontPath and _G.ObjectiveTrackerFrame.Header and _G.ObjectiveTrackerFrame.Header.Text then
                 ApplyFontToFontString(_G.ObjectiveTrackerFrame.Header.Text, fontPath)
             end
         else
-            self._needsTrackerCombatRefresh = true
+            local curScale = SafeNum(_G.ObjectiveTrackerFrame:GetScale())
+            if curScale and math.abs(curScale - tScale) > 0.005 then
+                self._needsTrackerCombatRefresh = true
+            end
         end
-    elseif tracker and CanChangeFrame(tracker) then
+    elseif tracker and not inCombat and CanChangeFrame(tracker) then
         local curScale = SafeNum(tracker:GetScale())
         if not curScale or math.abs(curScale - tScale) > 0.005 then
             pcall(tracker.SetScale, tracker, tScale)
@@ -1516,6 +1549,7 @@ end
 
 local function AttachTrackerMouseWheel(frameObj, tracker)
     if not frameObj or WheelHooked[frameObj] or not tracker then return end
+    if not CanChangeFrame(frameObj) then return end
     WheelHooked[frameObj] = tracker
     pcall(function()
         if frameObj.EnableMouseWheel then
@@ -1765,7 +1799,49 @@ local function UpdateTrackerScrollBar(tracker, contents, finalHeight, scrollInde
     end
 end
 
-function FQL:ApplyTrackerZoneLayout(tracker)
+local function HideCustomTrackerOverlays(tracker)
+    if not tracker then return end
+    local ts = TState[tracker]
+    if not ts then return end
+    if ts.zoneHeaders then
+        for _, hBtn in ipairs(ts.zoneHeaders) do
+            if hBtn and hBtn.Hide then hBtn:Hide() end
+        end
+    end
+    if ts.overflowBlocks then
+        for _, ob in ipairs(ts.overflowBlocks) do
+            if ob and ob.Hide then ob:Hide() end
+        end
+    end
+    if ts.scrollBar and ts.scrollBar.Hide then
+        ts.scrollBar:Hide()
+    end
+end
+
+local function CanRelayoutTrackerInCombat(tracker, contents, questBlocks)
+    if not (InCombatLockdown and InCombatLockdown()) then
+        return true
+    end
+    if not CanChangeFrame(contents) or (tracker ~= contents and not CanChangeFrame(tracker)) then
+        return false
+    end
+    for _, entry in ipairs(questBlocks) do
+        local b = entry.block
+        if b and not CustomOverflowBlocks[b] then
+            if not CanChangeFrame(b) then
+                return false
+            end
+            for _, att in ipairs(entry.attachments or {}) do
+                if not CanChangeFrame(att) then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
+function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     if not tracker or self._inTrackerLayout then return end
     local contents = tracker.ContentsFrame or tracker
     if not contents then return end
@@ -1841,6 +1917,25 @@ function FQL:ApplyTrackerZoneLayout(tracker)
     end
 
     local questBlocks, topBanners = CollectTrackerBlocksAndAttachments(tracker, questToZone, titleToQuestID)
+
+    -- Verify every native tracker frame & attachment is unprotected before re-anchoring in combat.
+    -- On modern clients (11.x/12.x/Forever) ObjectiveTracker blocks & item buttons are unprotected,
+    -- so our custom layout runs seamlessly live during combat right after Blizzard's EndLayout.
+    -- If any protected frame is encountered during combat, preserve safe color/font updates and
+    -- defer full relayout until PLAYER_REGEN_ENABLED without triggering ADDON_ACTION_BLOCKED.
+    if not CanRelayoutTrackerInCombat(tracker, contents, questBlocks) then
+        self._needsTrackerCombatRefresh = true
+        if fromBlizzardLayout then
+            HideCustomTrackerOverlays(tracker)
+        end
+        for _, entry in ipairs(questBlocks) do
+            ApplyBlockHeaderColor(entry.block, entry.questID, questToZone[entry.questID])
+        end
+        self:ApplyTrackerStyle(tracker)
+        self._inTrackerLayout = false
+        return
+    end
+
     HideAllOverflowQuestBlocks(tracker)
 
     if tracker == _G.QuestObjectiveTracker or not _G.QuestObjectiveTracker then
@@ -2052,7 +2147,7 @@ function FQL:ApplyTrackerZoneLayout(tracker)
         for bIdx, entry in ipairs(questBlocks) do
             local b = entry.block
             local bs = BS(b)
-            local bHeight = SafeNum(b.height) or bs.height or SafeNum(b:GetHeight()) or 36
+            local bHeight = bs.compactHeight or SafeNum(b.height) or bs.height or SafeNum(b:GetHeight()) or 36
             renderItems[#renderItems + 1] = {
                 type = "QUEST",
                 grp = nil,
@@ -2127,7 +2222,7 @@ function FQL:ApplyTrackerZoneLayout(tracker)
                 for bIdx, entry in ipairs(grp.entries) do
                     local b = entry.block
                     local bs = BS(b)
-                    local bHeight = SafeNum(b.height) or bs.height or SafeNum(b:GetHeight()) or 36
+                    local bHeight = bs.compactHeight or SafeNum(b.height) or bs.height or SafeNum(b:GetHeight()) or 36
                     renderItems[#renderItems + 1] = {
                         type = "QUEST",
                         grp = grp,
@@ -2331,7 +2426,7 @@ function FQL:ApplyTrackerZoneLayout(tracker)
 
                 for _, att in ipairs(entry.attachments) do
                     BS(att).hiddenByZone = nil
-                    if CanChangeFrame(att) then
+                    if CanChangeFrame(att) and (not att.IsShown or not att:IsShown()) then
                         att:Show()
                     end
                 end
@@ -2406,6 +2501,7 @@ local function HookSingleTrackerModule(tracker)
 
     if tracker.BeginLayout then
         hooksecurefunc(tracker, "BeginLayout", function(self)
+            ts.didEndLayout = false
             local cFrame = self.ContentsFrame or self
             if cFrame and cFrame.GetChildren then
                 for _, child in ipairs({ cFrame:GetChildren() }) do
@@ -2419,30 +2515,24 @@ local function HookSingleTrackerModule(tracker)
 
     if tracker.EndLayout then
         hooksecurefunc(tracker, "EndLayout", function(self)
-            if InCombatLockdown and InCombatLockdown() then
-                FQL._needsTrackerCombatRefresh = true
-                return
-            end
-            FQL:ApplyTrackerZoneLayout(self)
+            ts.didEndLayout = true
+            FQL:ApplyTrackerZoneLayout(self, true)
         end)
     elseif tracker.LayoutContents then
         hooksecurefunc(tracker, "LayoutContents", function(self)
-            if InCombatLockdown and InCombatLockdown() then
-                FQL._needsTrackerCombatRefresh = true
-                return
-            end
-            FQL:ApplyTrackerZoneLayout(self)
+            ts.didEndLayout = true
+            FQL:ApplyTrackerZoneLayout(self, true)
         end)
     end
 
     if tracker.Update then
         hooksecurefunc(tracker, "Update", function(self, _, dirtyUpdate)
+            if ts.didEndLayout then
+                ts.didEndLayout = false
+                return
+            end
             if dirtyUpdate then
-                if InCombatLockdown and InCombatLockdown() then
-                    FQL._needsTrackerCombatRefresh = true
-                else
-                    FQL:ApplyTrackerZoneLayout(self)
-                end
+                FQL:ApplyTrackerZoneLayout(self, false)
             end
         end)
     end
@@ -2451,11 +2541,19 @@ local function HookSingleTrackerModule(tracker)
         ts.headerClickHooked = true
         local origOnBlockHeaderClick = tracker.OnBlockHeaderClick
         tracker.OnBlockHeaderClick = function(self, block, mouseButton, ...)
-            if mouseButton == "LeftButton" and not (IsModifiedClick and IsModifiedClick()) then
+            if not (IsModifiedClick and IsModifiedClick()) then
                 local qid = SafeNum(block and (block.id or block.questID))
-                if qid and qid > 0 and FQL and FQL.OpenToQuest then
-                    FQL:OpenToQuest(qid)
-                    return
+                if qid and qid > 0 then
+                    if mouseButton == "LeftButton" and FQL and FQL.OpenToQuest then
+                        FQL:OpenToQuest(qid)
+                        return
+                    elseif mouseButton == "RightButton" then
+                        local logIdx = FQL.GetLogIndexForQuest and FQL.GetLogIndexForQuest(qid)
+                        local info = logIdx and GetLogEntryInfo(logIdx)
+                        local title = (info and SafeStr(info.title)) or ("Quest " .. tostring(qid))
+                        ShowOverflowQuestContextMenu(block, qid, logIdx, title)
+                        return
+                    end
                 end
             end
             return origOnBlockHeaderClick(self, block, mouseButton, ...)
@@ -2464,7 +2562,6 @@ local function HookSingleTrackerModule(tracker)
 end
 
 local legacyClickHooked = false
-local containerHooked = false
 
 local function SetupObjectiveTrackerHooks()
     if _G.QuestObjectiveTracker then
@@ -2479,36 +2576,15 @@ local function SetupObjectiveTrackerHooks()
             HandleTrackerQuestClick(block, mouseButton)
         end)
     end
-    if _G.ObjectiveTrackerFrame and not containerHooked then
-        containerHooked = true
-        if _G.ObjectiveTrackerFrame.Update then
-            hooksecurefunc(_G.ObjectiveTrackerFrame, "Update", function()
-                if InCombatLockdown and InCombatLockdown() then
-                    FQL._needsTrackerCombatRefresh = true
-                    return
-                end
-                if _G.QuestObjectiveTracker then
-                    FQL:ApplyTrackerZoneLayout(_G.QuestObjectiveTracker)
-                end
-                if _G.CampaignQuestObjectiveTracker then
-                    FQL:ApplyTrackerZoneLayout(_G.CampaignQuestObjectiveTracker)
-                end
-            end)
-        end
-    end
 end
 
 function FQL:RefreshObjectiveTracker()
     SetupObjectiveTrackerHooks()
-    if InCombatLockdown and InCombatLockdown() then
-        self._needsTrackerCombatRefresh = true
-        return
-    end
     if _G.QuestObjectiveTracker then
-        self:ApplyTrackerZoneLayout(_G.QuestObjectiveTracker)
+        self:ApplyTrackerZoneLayout(_G.QuestObjectiveTracker, false)
     end
     if _G.CampaignQuestObjectiveTracker then
-        self:ApplyTrackerZoneLayout(_G.CampaignQuestObjectiveTracker)
+        self:ApplyTrackerZoneLayout(_G.CampaignQuestObjectiveTracker, false)
     end
 end
 

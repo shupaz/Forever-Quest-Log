@@ -5,7 +5,7 @@ end
 _G.shupaz_ForeverQuestLog = FQL
 
 FQL.ADDON_NAME = ADDON_NAME or "shupaz_ForeverQuestLog"
-FQL.VERSION = "1.0.9"
+FQL.VERSION = "1.0.14"
 
 local MIN_SCALE, MAX_SCALE = 0.6, 1.6
 local DEFAULT_WIDTH, DEFAULT_HEIGHT = 730, 520
@@ -1266,7 +1266,6 @@ local function ShowQuestOnWorldMap(questID)
         return
     end
 
-    -- Force small (windowed) World Map without embedded quest log
     if FQL.SetQuestLogCVarClosed then
         FQL.SetQuestLogCVarClosed()
     end
@@ -1278,15 +1277,6 @@ local function ShowQuestOnWorldMap(questID)
 
     if C_Map and C_Map.OpenWorldMap then
         pcall(C_Map.OpenWorldMap, mapID)
-    end
-
-    -- Keep Forever Quest Log open side-by-side with the small World Map
-    if FQL.frame then
-        if not FQL.frame:IsShown() then
-            FQL.frame:Show()
-        elseif FQL.UpdateDefaultPanelPosition then
-            FQL:UpdateDefaultPanelPosition()
-        end
     end
 end
 

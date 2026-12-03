@@ -320,6 +320,349 @@ function FQL:ShowQuestContextMenu(anchorButton, questEntry)
 end
 
 -- ============================================================
+-- Blizzard Accessibility: Quest Text Contrast Support
+-- Mirrors Blizzard_AccessibilityTemplates/QuestTextContrast.lua
+-- CVar "questTextContrast":
+--   0 = Default (Classic Parchment)
+--   1 = Light 1 (Smooth Light Parchment)
+--   2 = Light 2 (Off-White)
+--   3 = Light 3 (Soft Gray)
+--   4 = Dark (Dark Charcoal with Light Text)
+-- ============================================================
+
+local QUEST_CONTRAST_ATLASES = {
+    [0] = "QuestBG-Parchment",
+    [1] = "QuestBG-Parchment-Accessibility",
+    [2] = "QuestBG-Parchment-Accessibility2",
+    [3] = "QuestBG-Parchment-Accessibility3",
+    [4] = "QuestBG-Parchment-Accessibility4",
+}
+
+local QUEST_CONTRAST_STYLES = {
+    [0] = {
+        insetBg        = { 0.74, 0.62, 0.43, 1.0 },
+        insetBorder    = { 0.36, 0.23, 0.09, 1.0 },
+        fallbackBg     = { 0.78, 0.67, 0.48, 1.0 },
+        title          = { 0.14, 0.08, 0.02 },
+        titleShadow    = { 0.49, 0.35, 0.05, 1.0 },
+        body           = { 0.12, 0.07, 0.02 },
+        obj            = { 0.10, 0.06, 0.02 },
+        label          = { 0.14, 0.08, 0.02 },
+        meta           = { 0.32, 0.20, 0.08 },
+        metaShadow     = { 0.00, 0.00, 0.00, 1.0 },
+        sep            = { 0.45, 0.32, 0.16, 0.55 },
+        empty          = { 0.35, 0.24, 0.12 },
+        completeHex    = "147a14",
+        failedHex      = "a81818",
+        objCompleteHex = "2d5e20",
+        rewardBg       = { 0.18, 0.13, 0.08, 0.92 },
+        rewardBorder   = { 0.45, 0.34, 0.18, 0.95 },
+    },
+    [1] = {
+        insetBg        = { 0.88, 0.81, 0.66, 1.0 },
+        insetBorder    = { 0.44, 0.34, 0.20, 1.0 },
+        fallbackBg     = { 0.89, 0.82, 0.68, 1.0 },
+        title          = { 0.06, 0.03, 0.01 },
+        titleShadow    = { 0.49, 0.35, 0.05, 0.35 },
+        body           = { 0.12, 0.08, 0.04 },
+        obj            = { 0.10, 0.06, 0.03 },
+        label          = { 0.08, 0.05, 0.02 },
+        meta           = { 0.24, 0.16, 0.08 },
+        metaShadow     = { 0.00, 0.00, 0.00, 0.0 },
+        sep            = { 0.45, 0.34, 0.18, 0.50 },
+        empty          = { 0.28, 0.20, 0.10 },
+        completeHex    = "147a14",
+        failedHex      = "a81818",
+        objCompleteHex = "1f5c1f",
+        rewardBg       = { 0.18, 0.13, 0.08, 0.92 },
+        rewardBorder   = { 0.45, 0.34, 0.18, 0.95 },
+    },
+    [2] = {
+        insetBg        = { 0.93, 0.93, 0.93, 1.0 },
+        insetBorder    = { 0.48, 0.48, 0.48, 1.0 },
+        fallbackBg     = { 0.94, 0.94, 0.94, 1.0 },
+        title          = { 0.04, 0.04, 0.04 },
+        titleShadow    = { 0.00, 0.00, 0.00, 0.0 },
+        body           = { 0.10, 0.10, 0.10 },
+        obj            = { 0.08, 0.08, 0.08 },
+        label          = { 0.06, 0.06, 0.06 },
+        meta           = { 0.22, 0.22, 0.22 },
+        metaShadow     = { 0.00, 0.00, 0.00, 0.0 },
+        sep            = { 0.35, 0.35, 0.35, 0.45 },
+        empty          = { 0.28, 0.28, 0.28 },
+        completeHex    = "127012",
+        failedHex      = "a81818",
+        objCompleteHex = "1b5c1b",
+        rewardBg       = { 0.15, 0.15, 0.16, 0.94 },
+        rewardBorder   = { 0.42, 0.42, 0.44, 0.95 },
+    },
+    [3] = {
+        insetBg        = { 0.74, 0.74, 0.74, 1.0 },
+        insetBorder    = { 0.40, 0.40, 0.40, 1.0 },
+        fallbackBg     = { 0.75, 0.75, 0.75, 1.0 },
+        title          = { 0.03, 0.03, 0.03 },
+        titleShadow    = { 0.00, 0.00, 0.00, 0.0 },
+        body           = { 0.08, 0.08, 0.08 },
+        obj            = { 0.06, 0.06, 0.06 },
+        label          = { 0.05, 0.05, 0.05 },
+        meta           = { 0.18, 0.18, 0.18 },
+        metaShadow     = { 0.00, 0.00, 0.00, 0.0 },
+        sep            = { 0.28, 0.28, 0.28, 0.50 },
+        empty          = { 0.22, 0.22, 0.22 },
+        completeHex    = "0e630e",
+        failedHex      = "991414",
+        objCompleteHex = "155015",
+        rewardBg       = { 0.15, 0.15, 0.16, 0.94 },
+        rewardBorder   = { 0.40, 0.40, 0.42, 0.95 },
+    },
+    [4] = {
+        insetBg        = { 0.11, 0.11, 0.12, 1.0 },
+        insetBorder    = { 0.38, 0.34, 0.26, 1.0 },
+        fallbackBg     = { 0.12, 0.12, 0.13, 1.0 },
+        title          = { 0.95, 0.90, 0.80 },
+        titleShadow    = { 0.00, 0.00, 0.00, 0.85 },
+        body           = { 0.92, 0.92, 0.92 },
+        obj            = { 0.92, 0.92, 0.92 },
+        label          = { 0.95, 0.90, 0.80 },
+        meta           = { 0.78, 0.75, 0.68 },
+        metaShadow     = { 0.00, 0.00, 0.00, 1.0 },
+        sep            = { 0.65, 0.60, 0.52, 0.40 },
+        empty          = { 0.75, 0.73, 0.68 },
+        completeHex    = "4dff4d",
+        failedHex      = "ff5555",
+        objCompleteHex = "66d966",
+        rewardBg       = { 0.18, 0.18, 0.21, 0.95 },
+        rewardBorder   = { 0.48, 0.44, 0.34, 0.95 },
+    },
+}
+
+local function GetQuestTextContrastValue(cvarOverride)
+    local val = SafeNum(cvarOverride)
+    if val ~= nil then
+        return val
+    end
+    if C_CVar and C_CVar.GetCVar then
+        local ok, v = pcall(C_CVar.GetCVar, "questTextContrast")
+        if ok then
+            val = SafeNum(v)
+            if val ~= nil then return val end
+        end
+    end
+    if GetCVarNumberOrDefault then
+        local ok, v = pcall(GetCVarNumberOrDefault, "questTextContrast")
+        if ok then
+            val = SafeNum(v)
+            if val ~= nil then return val end
+        end
+    end
+    if GetCVar then
+        local ok, v = pcall(GetCVar, "questTextContrast")
+        if ok then
+            val = SafeNum(v)
+            if val ~= nil then return val end
+        end
+    end
+    return 0
+end
+
+local function ShouldUseLightQuestText(contrast)
+    if _G.QuestTextContrast and type(_G.QuestTextContrast.UseLightText) == "function" then
+        local ok, useLight = pcall(_G.QuestTextContrast.UseLightText, contrast)
+        if ok and type(useLight) == "boolean" then
+            return useLight
+        end
+    end
+    return contrast == 4
+end
+
+local function GetQuestContrastAtlas(contrast)
+    if _G.QuestTextContrast and type(_G.QuestTextContrast.GetBackgroundAtlas) == "function" then
+        local ok, atlas = pcall(_G.QuestTextContrast.GetBackgroundAtlas, contrast)
+        if ok and SafeStr(atlas) then
+            return atlas
+        end
+    end
+    return QUEST_CONTRAST_ATLASES[contrast]
+end
+
+local function GetBlizzardMaterialColors(material)
+    if type(_G.GetMaterialTextColors) == "function" then
+        local ok, textColor, titleColor = pcall(_G.GetMaterialTextColors, material)
+        if ok and type(textColor) == "table" and type(titleColor) == "table"
+           and SafeNum(textColor[1]) and SafeNum(titleColor[1]) then
+            return textColor, titleColor
+        end
+    end
+    return nil, nil
+end
+
+local function ApplyRewardButtonStyle(btn, style)
+    if not btn or not style then return end
+    if btn.SetBackdropColor and style.rewardBg then
+        btn:SetBackdropColor(style.rewardBg[1], style.rewardBg[2], style.rewardBg[3], style.rewardBg[4] or 0.92)
+    end
+    if btn.SetBackdropBorderColor and style.rewardBorder then
+        btn:SetBackdropBorderColor(style.rewardBorder[1], style.rewardBorder[2], style.rewardBorder[3], style.rewardBorder[4] or 0.95)
+    end
+end
+
+function FQL:ApplyQuestTextContrast(cvarOverride, force)
+    local contrast = GetQuestTextContrastValue(cvarOverride)
+    local useLightText = ShouldUseLightQuestText(contrast)
+    local style = QUEST_CONTRAST_STYLES[contrast]
+    if not style then
+        style = useLightText and QUEST_CONTRAST_STYLES[4] or (contrast == 0 and QUEST_CONTRAST_STYLES[0] or QUEST_CONTRAST_STYLES[1])
+    end
+
+    self._questContrastValue = contrast
+    self._questContrastUseLightText = useLightText
+    self._questContrastStyle = style
+
+    local frame = self.frame
+    if not frame then return end
+    if not force and frame._appliedQuestTextContrast == contrast then
+        return
+    end
+    frame._appliedQuestTextContrast = contrast
+
+    -- 1. Right-pane inset backdrop and border
+    if frame.parchmentInset then
+        if frame.parchmentInset.SetBackdropColor then
+            frame.parchmentInset:SetBackdropColor(style.insetBg[1], style.insetBg[2], style.insetBg[3], style.insetBg[4] or 1)
+        end
+        if frame.parchmentInset.SetBackdropBorderColor then
+            frame.parchmentInset:SetBackdropBorderColor(style.insetBorder[1], style.insetBorder[2], style.insetBorder[3], style.insetBorder[4] or 1)
+        end
+    end
+
+    -- 2. Right-pane background texture / Blizzard QuestTextContrast atlas
+    local tex = frame.parchmentTex
+    if tex then
+        if contrast == 0 and not useLightText then
+            if tex.SetHorizTile then tex:SetHorizTile(false) end
+            if tex.SetVertTile then tex:SetVertTile(false) end
+            tex:SetTexture("Interface\\QuestFrame\\QuestBG")
+            tex:SetTexCoord(0, 0.585, 0, 0.65)
+            tex:SetVertexColor(1.00, 0.96, 0.85, 1.00)
+        else
+            local atlasName = GetQuestContrastAtlas(contrast)
+            local appliedAtlas = false
+            if atlasName and tex.SetAtlas then
+                local hasAtlas = true
+                if C_Texture and C_Texture.GetAtlasInfo then
+                    local okInfo, info = pcall(C_Texture.GetAtlasInfo, atlasName)
+                    hasAtlas = (okInfo and info ~= nil)
+                end
+                if hasAtlas then
+                    tex:SetVertexColor(1, 1, 1, 1)
+                    local okAtlas = pcall(tex.SetAtlas, tex, atlasName, false)
+                    if okAtlas then
+                        tex:SetVertexColor(1, 1, 1, 1)
+                        appliedAtlas = true
+                    end
+                end
+            end
+            if not appliedAtlas then
+                if tex.SetHorizTile then tex:SetHorizTile(false) end
+                if tex.SetVertTile then tex:SetVertTile(false) end
+                local fb = style.fallbackBg
+                tex:SetColorTexture(fb[1], fb[2], fb[3], fb[4] or 1)
+                tex:SetVertexColor(1, 1, 1, 1)
+            end
+        end
+    end
+
+    -- 3. Resolve text colors (match Blizzard's Stone/Parchment material colors when contrast is enabled)
+    local titleColor = style.title
+    local bodyColor  = style.body
+    local objColor   = style.obj
+    local labelColor = style.label
+    if useLightText then
+        local bText, bTitle = GetBlizzardMaterialColors("Stone")
+        if bTitle then titleColor = bTitle end
+        if bText then
+            bodyColor = bText
+            objColor = bText
+            labelColor = bText
+        end
+    elseif contrast > 0 then
+        local bText, bTitle = GetBlizzardMaterialColors("Parchment")
+        if bTitle then titleColor = bTitle end
+        if bText then
+            bodyColor = bText
+            objColor = bText
+            labelColor = bText
+        end
+    end
+
+    local ts = style.titleShadow
+    local titleStrings = {
+        frame.detailTitle,
+        frame.detailDescHeader,
+        frame.detailRewardsHeader,
+    }
+    for _, fs in ipairs(titleStrings) do
+        if fs then
+            fs:SetTextColor(titleColor[1], titleColor[2], titleColor[3])
+            if fs.SetShadowColor and ts then
+                fs:SetShadowColor(ts[1], ts[2], ts[3], ts[4])
+            end
+        end
+    end
+
+    if frame.detailMeta then
+        frame.detailMeta:SetTextColor(style.meta[1], style.meta[2], style.meta[3])
+        if frame.detailMeta.SetShadowColor and style.metaShadow then
+            frame.detailMeta:SetShadowColor(style.metaShadow[1], style.metaShadow[2], style.metaShadow[3], style.metaShadow[4])
+        end
+    end
+
+    if frame.detailSep then
+        frame.detailSep:SetColorTexture(style.sep[1], style.sep[2], style.sep[3], style.sep[4])
+    end
+
+    local bodyStrings = {
+        frame.detailObjSummary,
+        frame.detailDescText,
+        frame.detailXPLine,
+        frame.detailMoneyLine,
+    }
+    for _, fs in ipairs(bodyStrings) do
+        if fs then
+            fs:SetTextColor(bodyColor[1], bodyColor[2], bodyColor[3])
+        end
+    end
+
+    if frame.detailObjLines then
+        frame.detailObjLines:SetTextColor(objColor[1], objColor[2], objColor[3])
+    end
+
+    local labelStrings = {
+        frame.detailChoiceLabel,
+        frame.detailFixedLabel,
+        frame.detailSpellLabel,
+    }
+    for _, fs in ipairs(labelStrings) do
+        if fs then
+            fs:SetTextColor(labelColor[1], labelColor[2], labelColor[3])
+        end
+    end
+
+    if frame.noSelectionText then
+        frame.noSelectionText:SetTextColor(style.empty[1], style.empty[2], style.empty[3])
+        if frame.noSelectionText.SetShadowColor and ts then
+            frame.noSelectionText:SetShadowColor(ts[1], ts[2], ts[3], ts[4])
+        end
+    end
+
+    if frame.rewardButtons then
+        for _, btn in ipairs(frame.rewardButtons) do
+            ApplyRewardButtonStyle(btn, style)
+        end
+    end
+end
+
+-- ============================================================
 -- Main Standalone Dual-Pane Window Creation
 -- ============================================================
 
@@ -1009,6 +1352,7 @@ function FQL:CreateMainFrame()
     parchmentInset:SetBackdropBorderColor(0.36, 0.23, 0.09, 1)
 
     local parchmentTex = parchmentInset:CreateTexture(nil, "BACKGROUND", nil, -2)
+    frame.parchmentTex = parchmentTex
     parchmentTex:SetPoint("TOPLEFT", 3, -3)
     parchmentTex:SetPoint("BOTTOMRIGHT", -3, 3)
     parchmentTex:SetTexture("Interface\\QuestFrame\\QuestBG")
@@ -1418,6 +1762,7 @@ function FQL:CreateMainFrame()
     self:SetupDefaultPanelHooks()
     self:RestorePosition()
     self:UpdateWowheadBarLayout()
+    self:ApplyQuestTextContrast(nil, true)
     if shupazForeverQuestLogDB and shupazForeverQuestLogDB.scale then
         self:SetScale(shupazForeverQuestLogDB.scale)
     end
@@ -2068,6 +2413,9 @@ function FQL:RefreshQuestDetail()
     local frame = self.frame
     if not frame then return end
 
+    self:ApplyQuestTextContrast()
+    local contrastStyle = self._questContrastStyle or QUEST_CONTRAST_STYLES[0]
+
     local questID = self.selectedQuestID
     local qEntry = questID and self.allQuestsByID and self.allQuestsByID[questID]
 
@@ -2190,9 +2538,9 @@ function FQL:RefreshQuestDetail()
         metaParts[#metaParts + 1] = qEntry.headerTitle
     end
     if qEntry.completeState == 1 then
-        metaParts[#metaParts + 1] = "|cff147a14(" .. (COMPLETE or "Complete") .. ")|r"
+        metaParts[#metaParts + 1] = "|cff" .. contrastStyle.completeHex .. "(" .. (COMPLETE or "Complete") .. ")|r"
     elseif qEntry.completeState == -1 then
-        metaParts[#metaParts + 1] = "|cffa81818(" .. (FAILED or "Failed") .. ")|r"
+        metaParts[#metaParts + 1] = "|cff" .. contrastStyle.failedHex .. "(" .. (FAILED or "Failed") .. ")|r"
     end
 
     frame.detailMeta:ClearAllPoints()
@@ -2225,7 +2573,7 @@ function FQL:RefreshQuestDetail()
     local objTextLines = {}
     for _, o in ipairs(objectives) do
         if o.finished then
-            objTextLines[#objTextLines + 1] = "|cff2d5e20• " .. o.text .. " (" .. (COMPLETE or "Complete") .. ")|r"
+            objTextLines[#objTextLines + 1] = "|cff" .. contrastStyle.objCompleteHex .. "• " .. o.text .. " (" .. (COMPLETE or "Complete") .. ")|r"
         else
             objTextLines[#objTextLines + 1] = "• " .. o.text
         end
@@ -2280,6 +2628,7 @@ function FQL:RefreshQuestDetail()
                 btn = MakeRewardButton(frame.detailContent)
                 frame.rewardButtons[btnIdx] = btn
             end
+            ApplyRewardButtonStyle(btn, contrastStyle)
             btn:SetWidth(colWidth)
             btn.questID = questID
             btn.logIndex = logIndex

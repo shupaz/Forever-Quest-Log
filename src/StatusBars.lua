@@ -7,9 +7,29 @@ local SafeStr = FQL.SafeStr
 -- XP & Reputation Status Bar Enhancement
 -- ============================================================
 
-local hookedBars = {}
+local hookedBars = setmetatable({}, { __mode = "k" })
+local BarState = setmetatable({}, { __mode = "k" })
+local TextState = setmetatable({}, { __mode = "k" })
 local statusBarRefreshQueued = false
 local DEFAULT_PREVIEW_RGB = { 1.00, 0.82, 0.15 }
+
+local function BS(bar)
+    local s = BarState[bar]
+    if not s then
+        s = {}
+        BarState[bar] = s
+    end
+    return s
+end
+
+local function TS(textObj)
+    local s = TextState[textObj]
+    if not s then
+        s = {}
+        TextState[textObj] = s
+    end
+    return s
+end
 
 local function FormatNumber(n)
     n = math.floor(tonumber(n) or 0)
@@ -108,12 +128,13 @@ local function ApplyOrRevertBarFont(textObj, isExp, enabled)
         return
     end
     local curPath, curSize, curFlags = textObj:GetFont()
-    if not textObj._fqlOrigFont then
-        textObj._fqlOrigFont = { path = curPath, size = curSize, flags = curFlags }
+    local ts = TS(textObj)
+    if not ts.origFont then
+        ts.origFont = { path = curPath, size = curSize, flags = curFlags }
     end
 
     if not enabled then
-        local orig = textObj._fqlOrigFont
+        local orig = ts.origFont
         if orig and orig.path then
             pcall(textObj.SetFont, textObj, orig.path, orig.size or 10, orig.flags or "")
         end
@@ -176,8 +197,9 @@ local function IsReputationBar(bar)
 end
 
 local function HideQuestXPPreview(bar)
-    if bar and bar._fqlQuestPreviewTex then
-        bar._fqlQuestPreviewTex:Hide()
+    local bs = bar and BarState[bar]
+    if bs and bs.questPreviewTex then
+        bs.questPreviewTex:Hide()
     end
 end
 
@@ -214,7 +236,8 @@ local function UpdateQuestXPPreview(bar, curXP, maxXP, questXP)
     local alpha = SafeNum(db.xpBarQuestPreviewAlpha) or 0.65
     if alpha < 0.1 then alpha = 0.1 elseif alpha > 1.0 then alpha = 1.0 end
 
-    if not bar._fqlQuestPreviewTex then
+    local bs = BS(bar)
+    if not bs.questPreviewTex then
         local tex = statusBar:CreateTexture(nil, "ARTWORK", nil, 1)
         local okTex = pcall(tex.SetTexture, tex, "Interface\\TargetingFrame\\UI-StatusBar")
         if okTex and tex:GetTexture() then
@@ -223,7 +246,7 @@ local function UpdateQuestXPPreview(bar, curXP, maxXP, questXP)
             tex:SetColorTexture(1, 1, 1, 1)
             tex._fqlHasStatusTex = false
         end
-        bar._fqlQuestPreviewTex = tex
+        bs.questPreviewTex = tex
     end
 
     local curRatio = math.max(0, math.min(1, curXP / maxXP))
@@ -235,7 +258,7 @@ local function UpdateQuestXPPreview(bar, curXP, maxXP, questXP)
 
     local startX = barWidth * curRatio
     local previewW = barWidth * questRatio
-    local tex = bar._fqlQuestPreviewTex
+    local tex = bs.questPreviewTex
     if tex._fqlHasStatusTex then
         tex:SetVertexColor(rgb[1], rgb[2], rgb[3], alpha)
     else
@@ -380,12 +403,14 @@ local function RevertBarToDefault(bar, textObj)
 end
 
 local function ApplyEnhancementToBar(bar, forceHide)
-    if not bar or bar._fqlUpdating then return end
+    if not bar then return end
+    local bs = BS(bar)
+    if bs.updating then return end
     local textObj = GetBarTextObject(bar)
     if not textObj then return end
 
     local db = shupazForeverQuestLogDB or {}
-    bar._fqlUpdating = true
+    bs.updating = true
 
     if IsExpBar(bar) then
         if db.enhanceExpBar == false then
@@ -415,7 +440,7 @@ local function ApplyEnhancementToBar(bar, forceHide)
         end
     end
 
-    bar._fqlUpdating = false
+    bs.updating = false
 end
 
 local function HookSingleBar(bar)
