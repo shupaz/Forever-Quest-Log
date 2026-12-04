@@ -5,7 +5,7 @@ end
 _G.shupaz_ForeverQuestLog = FQL
 
 FQL.ADDON_NAME = ADDON_NAME or "shupaz_ForeverQuestLog"
-FQL.VERSION = "1.0.14"
+FQL.VERSION = "1.0.15"
 
 local MIN_SCALE, MAX_SCALE = 0.6, 1.6
 local DEFAULT_WIDTH, DEFAULT_HEIGHT = 730, 520
@@ -1118,7 +1118,14 @@ local function InsertOrOpenQuestChatLink(questID, title, level)
     if not link then
         link = "|cffffff00|Hquest:" .. tostring(questID) .. ":" .. tostring(level or -1) .. "|h[" .. tostring(title or ("Quest " .. questID)) .. "]|h|r"
     end
+    if ChatFrameUtil and ChatFrameUtil.InsertLink and ChatFrameUtil.InsertLink(link) then
+        return true
+    end
     if ChatEdit_InsertLink and ChatEdit_InsertLink(link) then
+        return true
+    end
+    if ChatFrameUtil and ChatFrameUtil.OpenChat then
+        ChatFrameUtil.OpenChat(link)
         return true
     end
     if ChatFrame_OpenChat then
@@ -1234,13 +1241,10 @@ local function AbandonAllQuests()
 end
 
 local function ShareSelectedQuest(questID)
-    questID = SafeNum(questID)
-    if not questID or questID <= 0 then return end
-    local logIndex = GetLogIndexForQuest(questID)
-    if not logIndex then return end
-    SelectLogQuest(questID, logIndex)
-    if QuestLogPushQuest then
-        pcall(QuestLogPushQuest, logIndex)
+    -- QuestLogPushQuest() is a Blizzard-protected function on WoW Forever (16001)
+    -- and triggers ADDON_ACTION_BLOCKED whenever invoked from addon code.
+    if UIErrorsFrame then
+        UIErrorsFrame:AddMessage("Quest sharing is restricted to Blizzard's default Quest Log on WoW Forever.", 1, 0.82, 0)
     end
 end
 

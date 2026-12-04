@@ -224,13 +224,15 @@ function FQL:ShowQuestContextMenu(anchorButton, questEntry)
                 end
             end
         end)
+        menu:SetScript("OnHide", function()
+            if GameTooltip then GameTooltip:Hide() end
+        end)
     end
 
     local questID = questEntry.questID
     local logIndex = questEntry.logIndex
     local watched = IsQuestWatchedByID(questID, logIndex)
     local superTracked = IsQuestSuperTracked(questID)
-    local canShare = (C_QuestLog and C_QuestLog.IsPushableQuest and C_QuestLog.IsPushableQuest(questID)) and (IsInGroup and IsInGroup())
 
     local actions = {
         {
@@ -254,11 +256,16 @@ function FQL:ShowQuestContextMenu(anchorButton, questEntry)
             end,
         },
         {
-            label = "Share Quest with Party",
-            disabled = not canShare,
+            label = "Link Quest in Chat",
             fn = function()
-                ShareSelectedQuest(questID)
+                InsertOrOpenQuestChatLink(questID, questEntry.title, questEntry.level)
             end,
+        },
+        {
+            label = "Share Quest with Party",
+            disabled = true,
+            tooltipTitle = SHARE_QUEST or "Share Quest",
+            tooltipBody = "WoW Forever restricts quest sharing (QuestLogPushQuest) to Blizzard's default Quest Log.\n|cffffd200Tip:|r Use Link Quest in Chat to link this quest to your party.",
         },
         {
             label = "Wowhead Quest Link",
@@ -300,6 +307,23 @@ function FQL:ShowQuestContextMenu(anchorButton, questEntry)
                 menu:Hide()
                 act.fn()
             end)
+        end
+        if act.tooltipTitle then
+            row:SetScript("OnEnter", function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetText(act.tooltipTitle, 1, 0.82, 0)
+                if act.tooltipBody then
+                    GameTooltip:AddLine(act.tooltipBody, 1, 1, 1, true)
+                end
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", function()
+                if GameTooltip then GameTooltip:Hide() end
+            end)
+        else
+            row:SetScript("OnEnter", nil)
+            row:SetScript("OnLeave", nil)
         end
         local w = (row.text:GetStringWidth() or 120) + 26
         if w > maxWidth then maxWidth = w end
@@ -1630,7 +1654,7 @@ function FQL:CreateMainFrame()
 
     frame.abandonBtn = CreateBottomButton(
         ABANDON_QUEST_ABBREV or "Abandon",
-        96,
+        92,
         frame, "BOTTOMLEFT", 8, 5,
         function()
             if IsShiftKeyDown and IsShiftKeyDown() then
@@ -1649,21 +1673,34 @@ function FQL:CreateMainFrame()
 
     frame.shareBtn = CreateBottomButton(
         SHARE_QUEST_ABBREV or "Push Quest",
-        96,
+        92,
         frame.abandonBtn, "BOTTOMRIGHT", 5, 0,
+        nil,
+        (SHARE_QUEST or "Share Quest") .. " (Restricted)",
+        "WoW Forever restricts quest sharing (QuestLogPushQuest) to Blizzard's default Quest Log.\n|cffffd200Tip:|r Use Link in Chat to share the quest link with your party."
+    )
+    if frame.shareBtn.SetMotionScriptsWhileDisabled then
+        frame.shareBtn:SetMotionScriptsWhileDisabled(true)
+    end
+    frame.shareBtn:Disable()
+
+    frame.linkChatBtn = CreateBottomButton(
+        "Link in Chat",
+        96,
+        frame.shareBtn, "BOTTOMRIGHT", 5, 0,
         function()
             if FQL.selectedQuestID then
-                ShareSelectedQuest(FQL.selectedQuestID)
+                InsertOrOpenQuestChatLink(FQL.selectedQuestID, FQL.selectedQuestTitle, FQL.selectedQuestLevel)
             end
         end,
-        SHARE_QUEST or "Share Quest",
-        "Share the selected quest with your party members."
+        "Link Quest in Chat",
+        "Inserts a clickable link for the selected quest into your active chat box (or opens chat with the link)."
     )
 
     frame.trackBtn = CreateBottomButton(
         TRACK_QUEST_ABBREV or "Track",
-        96,
-        frame.shareBtn, "BOTTOMRIGHT", 5, 0,
+        90,
+        frame.linkChatBtn, "BOTTOMRIGHT", 5, 0,
         function()
             if FQL.selectedQuestID then
                 local logIndex = GetLogIndexForQuest(FQL.selectedQuestID)
@@ -1677,7 +1714,7 @@ function FQL:CreateMainFrame()
 
     frame.trackAllBtn = CreateBottomButton(
         "Track All",
-        104,
+        98,
         frame.trackBtn, "BOTTOMRIGHT", 5, 0,
         function()
             FQL:ToggleTrackAllQuests()
@@ -1688,7 +1725,7 @@ function FQL:CreateMainFrame()
 
     frame.mapBtn = CreateBottomButton(
         "Show Map",
-        96,
+        92,
         frame.trackAllBtn, "BOTTOMRIGHT", 5, 0,
         function()
             if FQL.selectedQuestID then
@@ -2427,6 +2464,7 @@ function FQL:RefreshQuestDetail()
         frame.noSelectionText:Show()
         frame.abandonBtn:Disable()
         frame.shareBtn:Disable()
+        if frame.linkChatBtn then frame.linkChatBtn:Disable() end
         frame.trackBtn:Disable()
         frame.mapBtn:Disable()
         if frame.wowheadBar and frame.wowheadBar.editBox then
@@ -2446,19 +2484,14 @@ function FQL:RefreshQuestDetail()
     frame.noSelectionText:Hide()
     frame.detailScroll:Show()
     frame.abandonBtn:Enable()
+    frame.shareBtn:Disable()
+    if frame.linkChatBtn then frame.linkChatBtn:Enable() end
     frame.trackBtn:Enable()
     frame.mapBtn:Enable()
 
     local logIndex = qEntry.logIndex
     local watched = IsQuestWatchedByID(questID, logIndex)
     frame.trackBtn:SetText(watched and (UNTRACK_QUEST_ABBREV or "Untrack") or (TRACK_QUEST_ABBREV or "Track"))
-
-    local canShare = (C_QuestLog and C_QuestLog.IsPushableQuest and C_QuestLog.IsPushableQuest(questID))
-    if canShare then
-        frame.shareBtn:Enable()
-    else
-        frame.shareBtn:Disable()
-    end
 
     local contentWidth = (frame.detailScroll:GetWidth() or 330) - 4
     if contentWidth < 260 then contentWidth = 326 end

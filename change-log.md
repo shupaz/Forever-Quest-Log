@@ -4,6 +4,16 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.15] - 2026-12-04
+
+### Added
+- **Link in Chat Action**: Added a **Link in Chat** button to the standalone Quest Log bottom bar and a **Link Quest in Chat** option to the quest row right-click menu (`src/QuestLog.lua`), with `ChatFrameUtil.InsertLink` / `ChatFrameUtil.OpenChat` support in `InsertOrOpenQuestChatLink()` (`src/Utils.lua`).
+
+### Fixed
+- **Protected `QuestLogPushQuest` `ADDON_ACTION_BLOCKED` Error**: Removed direct addon calls to Blizzard's protected `QuestLogPushQuest()` API in `src/Utils.lua` and kept the **Push Quest** bottom button and **Share Quest with Party** context-menu item disabled with hover tooltips explaining that WoW Forever restricts quest sharing to Blizzard's default Quest Log.
+
+---
+
 ## [v1.0.14] - 2026-12-03
 
 ### Added
