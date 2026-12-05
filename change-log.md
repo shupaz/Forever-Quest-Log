@@ -4,6 +4,19 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.16] - 2026-12-05
+
+### Added
+- **Tracker Hover Diagnostic Command**: Added `/fql debugtracker` (`src/Tracker.lua`, `src/Init.lua`) to inspect the frames under the cursor, mouse state, frame levels, and overflow tracker counts in-game.
+
+### Fixed
+- **World Map `SetPassThroughButtons` `ADDON_ACTION_BLOCKED` Taint**: Replaced Blizzard's `POIButtonTemplate` on overflow tracker blocks with a pure custom atlas-backed POI button and removed `_G.QuestCache:Get` from `TryShowAutoCompleteQuest()` (`src/Tracker.lua`), preventing `EventRegistry` (`"Supertracking.OnChanged"`) and `QuestCache` taint from propagating into `QuestDataProvider:AcquirePin` when opening the World Map.
+- **Unresponsive Overflow Tracker Quests (>25 Watch Cap) & Z-Order**: Raised overflow quest blocks and zone headers above native `HeaderButton` frame levels, explicitly re-applied mouse/frame-level state on reuse, showed overflow blocks with `SetHeight(0)` before measuring wrapped text heights, added objective hover highlights and party progress tooltips, and synced super-tracked POI state cleanly on every reuse (`src/Tracker.lua`).
+- **Native Block Height Overlap & Shift-Click Untracking**: Applied tracker fonts before measuring block heights via `MeasureBlockHeight()` so wrapped/scaled titles no longer overlap adjacent entries, handled auto-complete quests (`ShowQuestComplete`) and `CHATLINK` before `QUESTWATCHTOGGLE` on both native and overflow blocks, and synced `QUEST_WATCH_LIST_CHANGED` removals in `src/Init.lua` so Shift-clicking native quests or POI buttons cleanly untracks them and promotes queued overflow quests.
+- **Post-Combat Tracker Refresh & Error-Safe Layout Guard**: Wrapped `ApplyTrackerZoneLayout()` in `pcall` so `_inTrackerLayout` can never wedge on unexpected errors, and tracked in-combat tracker updates (`_hadCombatTrackerUpdate`) so `PLAYER_REGEN_ENABLED` always performs a clean post-combat refresh (`src/Tracker.lua`, `src/Init.lua`).
+
+---
+
 ## [v1.0.15] - 2026-12-04
 
 ### Added

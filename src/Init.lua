@@ -113,6 +113,12 @@ SlashCmdList["FOREVERQUESTLOG"] = function(msg)
         FQL:OpenOptions()
         return
     end
+    if msg == "debugtracker" or msg == "debug" then
+        if FQL.DebugTrackerUnderCursor then
+            FQL:DebugTrackerUnderCursor()
+        end
+        return
+    end
     if msg == "reset" then
         if FQL.ResetToDefaults then
             FQL:ResetToDefaults()
@@ -409,8 +415,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         if FQL._needsBindingUpdate then
             UpdateKeybindOverrides()
         end
-        if FQL._needsTrackerCombatRefresh then
+        if FQL._needsTrackerCombatRefresh or FQL._hadCombatTrackerUpdate then
             FQL._needsTrackerCombatRefresh = false
+            FQL._hadCombatTrackerUpdate = false
             ScheduleTrackerRefresh()
         end
         return
@@ -442,6 +449,23 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
 
     if event == "QUEST_ACCEPTED" then
         AutoTrackAcceptedQuest(arg1, arg2)
+    elseif event == "QUEST_WATCH_LIST_CHANGED" then
+        local changedID = SafeNum(arg1)
+        if changedID and changedID > 0 then
+            if arg2 == false then
+                if shupazForeverQuestLogCharDB and shupazForeverQuestLogCharDB.trackedQuests then
+                    shupazForeverQuestLogCharDB.trackedQuests[changedID] = nil
+                end
+                if FQL.PromoteTrackedQuestToNative then
+                    FQL.PromoteTrackedQuestToNative()
+                end
+            elseif arg2 == true then
+                if shupazForeverQuestLogCharDB then
+                    shupazForeverQuestLogCharDB.trackedQuests = shupazForeverQuestLogCharDB.trackedQuests or {}
+                    shupazForeverQuestLogCharDB.trackedQuests[changedID] = true
+                end
+            end
+        end
     elseif event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN" then
         local removedID = SafeNum(arg1)
         if removedID and shupazForeverQuestLogCharDB and shupazForeverQuestLogCharDB.trackedQuests then

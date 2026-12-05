@@ -406,6 +406,7 @@ local function AcquireTrackerZoneHeader(tracker, index)
     hBtn:SetHeight(TRACKER_ZONE_HEADER_HEIGHT)
     hBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     hBtn:SetHitRectInsets(-26, 0, 0, 0)
+    hBtn:SetFrameLevel(((parent and parent.GetFrameLevel and parent:GetFrameLevel()) or 5) + 4)
 
     local bg = hBtn:CreateTexture(nil, "BACKGROUND")
     hBtn.bg = bg
@@ -1107,6 +1108,149 @@ local function ShowOverflowQuestContextMenu(block, questID, logIndex, title)
     end
 end
 
+local function MeasureBlockHeight(b, bs)
+    if not b then return 36 end
+    if CustomOverflowBlocks[b] then
+        return SafeNum(b.height) or (bs and bs.height) or SafeNum(b:GetHeight()) or 36
+    end
+    if bs and bs.compactHeight then
+        return bs.compactHeight
+    end
+    local nativeH = SafeNum(b.height) or (bs and bs.height) or SafeNum(b:GetHeight()) or 36
+    local measured = 0
+    if b.HeaderText and b.HeaderText.GetStringHeight then
+        local ok, hh = pcall(b.HeaderText.GetStringHeight, b.HeaderText)
+        if ok and SafeNum(hh) and hh > 0 then
+            measured = hh
+        end
+    end
+    if measured > 0 then
+        local lineSpacing = (b.parentModule and SafeNum(b.parentModule.lineSpacing)) or 4
+        if type(b.usedLines) == "table" then
+            for _, line in pairs(b.usedLines) do
+                if type(line) == "table" and line.IsShown and line:IsShown() then
+                    local lh = (line.Text and line.Text.GetStringHeight and SafeNum(line.Text:GetStringHeight()))
+                        or (line.GetHeight and SafeNum(line:GetHeight())) or 0
+                    if lh > 0 then
+                        measured = measured + lineSpacing + lh
+                    end
+                end
+            end
+        end
+        if type(b.addedRegions) == "table" then
+            for reg in pairs(b.addedRegions) do
+                if type(reg) == "table" and reg ~= b.ItemButton and reg ~= b.rightEdgeFrame and reg ~= b.groupFinderButton
+                    and reg.IsShown and reg:IsShown() and reg.GetHeight then
+                    local rh = SafeNum(reg:GetHeight()) or 0
+                    if rh > 0 then
+                        measured = measured + lineSpacing + rh
+                    end
+                end
+            end
+        end
+        if b.ItemButton and b.ItemButton.IsShown and b.ItemButton:IsShown() then
+            measured = math.max(measured, 26)
+        end
+        return math.max(nativeH, math.ceil(measured) + 2)
+    end
+    return nativeH
+end
+
+local function TryShowAutoCompleteQuest(qid)
+    if not qid or qid <= 0 or not _G.ShowQuestComplete then return false end
+    local isComplete = false
+    if C_QuestLog and C_QuestLog.IsComplete then
+        local okC, c = pcall(C_QuestLog.IsComplete, qid)
+        if okC and c == true then isComplete = true end
+    end
+    if not isComplete then return false end
+
+    -- Read isAutoComplete directly from C_QuestLog.GetInfo (never call Blizzard's global QuestCache,
+    -- which would taint Blizzard's shared quest cache objects read by WorldMap QuestDataProvider).
+    local isAutoComplete = false
+    if C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetInfo then
+        local okI, idx = pcall(C_QuestLog.GetLogIndexForQuestID, qid)
+        if okI and SafeNum(idx) and idx > 0 then
+            local okInfo, info = pcall(C_QuestLog.GetInfo, idx)
+            if okInfo and type(info) == "table" and info.isAutoComplete then
+                isAutoComplete = true
+            end
+        end
+    end
+    if isAutoComplete then
+        if _G.QuestObjectiveTracker and _G.QuestObjectiveTracker.RemoveAutoQuestPopUp then
+            pcall(_G.QuestObjectiveTracker.RemoveAutoQuestPopUp, _G.QuestObjectiveTracker, qid)
+        end
+        pcall(_G.ShowQuestComplete, qid)
+        return true
+    end
+    return false
+end
+
+local function TrySetTextureAtlas(tex, atlasName)
+    if not tex or not atlasName or type(tex.SetAtlas) ~= "function" then return false end
+    if C_Texture and C_Texture.GetAtlasInfo then
+        local okInfo, info = pcall(C_Texture.GetAtlasInfo, atlasName)
+        if not okInfo or not info then
+            return false
+        end
+    end
+    local ok = pcall(tex.SetAtlas, tex, atlasName, true)
+    return ok and true or false
+end
+
+local function UpdateOverflowPOIStyle(poi, completeState, isSuperTracked)
+    if not poi then return end
+    poi._completeState = completeState
+    poi._isSelected = isSuperTracked and true or false
+
+    local normalAtlas = poi._isSelected and "UI-QuestPoi-QuestNumber-SuperTracked" or "UI-QuestPoi-QuestNumber"
+    if not TrySetTextureAtlas(poi.normalTex, normalAtlas) then
+        poi.normalTex:SetTexture("Interface\\WorldMap\\UI-QuestPoi-NumberIcons")
+        poi.normalTex:SetTexCoord(0.875, 1.0, 0.875, 1.0)
+        poi.normalTex:SetSize(28, 28)
+    end
+
+    if poi.glowTex then
+        if poi._isSelected then
+            if not TrySetTextureAtlas(poi.glowTex, "UI-QuestPoi-OuterGlow") then
+                poi.glowTex:SetTexture("Interface\\WorldMap\\UI-QuestPoi-IconGlow")
+                poi.glowTex:SetTexCoord(0, 1, 0, 1)
+                poi.glowTex:SetSize(44, 44)
+            end
+            poi.glowTex:Show()
+        else
+            poi.glowTex:Hide()
+        end
+    end
+
+    if poi.hlTex then
+        if not TrySetTextureAtlas(poi.hlTex, "UI-QuestPoi-InnerGlow") then
+            poi.hlTex:SetTexture("Interface\\WorldMap\\UI-QuestPoi-NumberIcons")
+            poi.hlTex:SetTexCoord(0.625, 0.750, 0.375, 0.5)
+            poi.hlTex:SetSize(28, 28)
+        end
+    end
+
+    if poi.iconTex then
+        if completeState == 1 then
+            if not TrySetTextureAtlas(poi.iconTex, "UI-QuestIcon-TurnIn-Normal") then
+                poi.iconTex:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
+                poi.iconTex:SetTexCoord(0, 1, 0, 1)
+                poi.iconTex:SetSize(14, 14)
+            end
+        else
+            local progAtlas = poi._isSelected and "Quest-In-Progress-Icon-Brown" or "Quest-In-Progress-Icon-yellow"
+            if not TrySetTextureAtlas(poi.iconTex, progAtlas) then
+                poi.iconTex:SetTexture("Interface\\Common\\Indicator-Yellow")
+                poi.iconTex:SetTexCoord(0, 1, 0, 1)
+                poi.iconTex:SetSize(12, 12)
+            end
+        end
+        poi.iconTex:Show()
+    end
+end
+
 local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, width)
     local ts = TS(tracker)
     ts.overflowBlocks = ts.overflowBlocks or {}
@@ -1114,10 +1258,13 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
     local blockWidth = (width and width > 80) and width or 220
     local fontPath = FQL:GetTrackerFontPath()
     local nativeSample = GetNativeBlockFontSample(tracker)
+    local targetLevel = ((contents and contents.GetFrameLevel and contents:GetFrameLevel()) or 5) + 4
 
     if not block then
         block = CreateFrame("Button", nil, contents)
+        block:EnableMouse(true)
         block:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        block:SetFrameLevel(targetLevel)
         CustomOverflowBlocks[block] = true
 
         block.HeaderText = block:CreateFontString(nil, "OVERLAY", _G.ObjectiveFont and "ObjectiveFont" or "GameFontNormal")
@@ -1128,58 +1275,162 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
         block.HeaderText:SetShadowOffset(1, -1)
         block.HeaderText:SetShadowColor(0, 0, 0, 1)
 
-        local okPOI, poiBtn = pcall(CreateFrame, "Button", nil, block, "POIButtonTemplate")
-        if not okPOI or not poiBtn then
-            poiBtn = CreateFrame("Button", nil, block)
-            poiBtn:SetSize(18, 18)
-            poiBtn.bg = poiBtn:CreateTexture(nil, "BACKGROUND")
-            poiBtn.bg:SetAllPoints()
-            poiBtn.bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
-            poiBtn.bg:SetVertexColor(0.15, 0.12, 0.05, 0.85)
-            poiBtn.icon = poiBtn:CreateTexture(nil, "ARTWORK")
-            poiBtn.icon:SetSize(12, 12)
-            poiBtn.icon:SetPoint("CENTER")
-            poiBtn:SetScript("OnClick", function(self)
-                local pQID = SafeNum(self.questID)
-                if not pQID or pQID <= 0 then return end
-                if FQL.IsQuestSuperTracked and FQL.IsQuestSuperTracked(pQID) then
-                    if FQL.SetQuestSuperTracked then FQL.SetQuestSuperTracked(0) end
-                elseif FQL.SetQuestSuperTracked then
-                    FQL.SetQuestSuperTracked(pQID)
+        -- Pure custom POI button (never inherit Blizzard's POIButtonTemplate, which registers
+        -- into global EventRegistry and mutates QuestCache, tainting WorldMap QuestPinTemplate).
+        local poiBtn = CreateFrame("Button", nil, block)
+        poiBtn:SetSize(20, 20)
+        poiBtn:EnableMouse(true)
+        poiBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        poiBtn:SetFrameLevel(targetLevel + 1)
+
+        local glowTex = poiBtn:CreateTexture(nil, "BACKGROUND")
+        glowTex:SetPoint("CENTER")
+        glowTex:SetBlendMode("ADD")
+        glowTex:Hide()
+        poiBtn.glowTex = glowTex
+
+        local normalTex = poiBtn:CreateTexture(nil, "ARTWORK", nil, 0)
+        normalTex:SetPoint("CENTER")
+        poiBtn.normalTex = normalTex
+
+        local iconTex = poiBtn:CreateTexture(nil, "ARTWORK", nil, 1)
+        iconTex:SetPoint("CENTER")
+        poiBtn.iconTex = iconTex
+
+        local hlTex = poiBtn:CreateTexture(nil, "OVERLAY")
+        hlTex:SetPoint("CENTER")
+        hlTex:SetBlendMode("ADD")
+        hlTex:Hide()
+        poiBtn.hlTex = hlTex
+
+        poiBtn:SetScript("OnEnter", function(self)
+            if self.hlTex then self.hlTex:Show() end
+        end)
+        poiBtn:SetScript("OnLeave", function(self)
+            if self.hlTex then self.hlTex:Hide() end
+        end)
+        poiBtn:SetScript("OnMouseDown", function(self)
+            if self.iconTex then
+                self.iconTex:ClearAllPoints()
+                self.iconTex:SetPoint("CENTER", 1, -1)
+            end
+        end)
+        poiBtn:SetScript("OnMouseUp", function(self)
+            if self.iconTex then
+                self.iconTex:ClearAllPoints()
+                self.iconTex:SetPoint("CENTER", 0, 0)
+            end
+        end)
+        poiBtn:SetScript("OnClick", function(self, button)
+            local pQID = SafeNum(self.questID)
+            if not pQID or pQID <= 0 then return end
+            local parentBlk = self:GetParent()
+            if button == "RightButton" then
+                ShowOverflowQuestContextMenu(
+                    parentBlk or self,
+                    pQID,
+                    parentBlk and parentBlk.logIndex,
+                    (parentBlk and parentBlk.questTitle) or ("Quest " .. tostring(pQID))
+                )
+                return
+            end
+            if IsModifiedClick and IsModifiedClick("CHATLINK") then
+                if FQL.TryInsertQuestChatLink and FQL.TryInsertQuestChatLink(pQID, parentBlk and parentBlk.questTitle, parentBlk and parentBlk.questLevel) then
+                    return
                 end
-            end)
-        end
-        poiBtn:SetPoint("TOPRIGHT", block.HeaderText, "TOPLEFT", -4, 2)
+            end
+            if (IsModifiedClick and IsModifiedClick("QUESTWATCHTOGGLE")) or (IsShiftKeyDown and IsShiftKeyDown()) then
+                if FQL.ToggleQuestWatchByID then
+                    FQL.ToggleQuestWatchByID(pQID, parentBlk and parentBlk.logIndex)
+                end
+                if FQL.Refresh then
+                    FQL:Refresh()
+                end
+                return
+            end
+            PlayClickSound()
+            local wasSuperTracked = (FQL.IsQuestSuperTracked and FQL.IsQuestSuperTracked(pQID)) and true or false
+            if wasSuperTracked then
+                if C_SuperTrack and C_SuperTrack.ClearAllSuperTracked then
+                    pcall(C_SuperTrack.ClearAllSuperTracked)
+                elseif FQL.SetQuestSuperTracked then
+                    FQL.SetQuestSuperTracked(0)
+                end
+            elseif FQL.SetQuestSuperTracked then
+                FQL.SetQuestSuperTracked(pQID)
+            end
+            UpdateOverflowPOIStyle(self, self._completeState, not wasSuperTracked)
+        end)
+        poiBtn:EnableMouseWheel(true)
+        poiBtn:SetScript("OnMouseWheel", function(_, delta)
+            if FQL and FQL.ScrollTrackerByDelta then
+                FQL:ScrollTrackerByDelta(tracker, delta)
+            end
+        end)
+        poiBtn:SetPoint("TOPRIGHT", block.HeaderText, "TOPLEFT", -7, 5)
         block.poiButton = poiBtn
 
         block.usedLines = {}
         block:SetScript("OnEnter", function(self)
             if self.HeaderText then
-                self.HeaderText:SetAlpha(0.85)
+                self.HeaderText:SetAlpha(1)
+            end
+            for _, ln in ipairs(self.usedLines or {}) do
+                if ln and ln:IsShown() and ln.Text and not ln._isFinished then
+                    ln.Text:SetTextColor(1.0, 1.0, 1.0)
+                    if ln.Dash then ln.Dash:SetTextColor(1.0, 1.0, 1.0) end
+                end
+            end
+            if IsInGroup and IsInGroup() and GameTooltip and GameTooltip.SetQuestPartyProgress and SafeNum(self.questID) then
+                GameTooltip:ClearAllPoints()
+                GameTooltip:SetPoint("TOPRIGHT", self, "TOPLEFT", 0, 0)
+                GameTooltip:SetOwner(self, "ANCHOR_PRESERVE")
+                pcall(GameTooltip.SetQuestPartyProgress, GameTooltip, self.questID)
             end
         end)
         block:SetScript("OnLeave", function(self)
             if self.HeaderText then
                 self.HeaderText:SetAlpha(1)
             end
+            for _, ln in ipairs(self.usedLines or {}) do
+                if ln and ln:IsShown() and ln.Text then
+                    if ln._isFinished then
+                        ln.Text:SetTextColor(0.55, 0.55, 0.55)
+                        if ln.Dash then ln.Dash:SetTextColor(0.55, 0.55, 0.55) end
+                    else
+                        ln.Text:SetTextColor(0.90, 0.90, 0.90)
+                        if ln.Dash then ln.Dash:SetTextColor(0.90, 0.90, 0.90) end
+                    end
+                end
+            end
+            if GameTooltip and GameTooltip:GetOwner() == self then
+                GameTooltip:Hide()
+            end
         end)
         block:SetScript("OnClick", function(self, button)
             local clickQID = SafeNum(self.questID)
             if not clickQID or clickQID <= 0 then return end
+            if IsModifiedClick and IsModifiedClick("CHATLINK") then
+                if FQL.TryInsertQuestChatLink and FQL.TryInsertQuestChatLink(clickQID, self.questTitle, self.questLevel) then
+                    return
+                end
+            end
             if IsModifiedClick and IsModifiedClick("QUESTWATCHTOGGLE") then
                 if FQL.ToggleQuestWatchByID then
                     FQL.ToggleQuestWatchByID(clickQID, self.logIndex)
                 end
-                return
-            elseif IsModifiedClick and IsModifiedClick("CHATLINK") then
-                if FQL.TryInsertQuestChatLink and FQL.TryInsertQuestChatLink(clickQID, self.logIndex) then
-                    return
+                if FQL.Refresh then
+                    FQL:Refresh()
                 end
+                return
             end
             if button == "RightButton" then
                 ShowOverflowQuestContextMenu(self, clickQID, self.logIndex, self.questTitle or ("Quest " .. tostring(clickQID)))
                 return
             elseif button == "LeftButton" then
+                if TryShowAutoCompleteQuest(clickQID) then
+                    return
+                end
                 if FQL.OpenToQuest then
                     FQL:OpenToQuest(clickQID)
                 end
@@ -1192,29 +1443,19 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
     block.id = qid
     block.questID = qid
     block.logIndex = qMeta and qMeta.logIndex
+    block.questLevel = qMeta and SafeNum(qMeta.level)
+    block:EnableMouse(true)
+    block:SetFrameLevel(targetLevel)
     block:SetWidth(blockWidth)
+    block:Show()
 
     if block.poiButton then
         local poi = block.poiButton
         poi.questID = qid
-        if poi.SetQuestID then
-            pcall(poi.SetQuestID, poi, qid)
-        end
-        if poi.SetStyle and _G.POIButtonUtil and _G.POIButtonUtil.Style then
-            local style = (qMeta and qMeta.completeState == 1) and _G.POIButtonUtil.Style.QuestComplete or _G.POIButtonUtil.Style.QuestInProgress
-            if style then
-                pcall(poi.SetStyle, poi, style)
-            end
-        end
-        if poi.UpdateButtonStyle then
-            pcall(poi.UpdateButtonStyle, poi)
-        elseif poi.icon then
-            if qMeta and qMeta.completeState == 1 then
-                poi.icon:SetTexture("Interface\\GossipFrame\\ActiveQuestIcon")
-            else
-                poi.icon:SetTexture("Interface\\Common\\Indicator-Yellow")
-            end
-        end
+        poi:EnableMouse(true)
+        poi:SetFrameLevel(targetLevel + 1)
+        local isSuperTracked = (FQL.IsQuestSuperTracked and FQL.IsQuestSuperTracked(qid)) and true or false
+        UpdateOverflowPOIStyle(poi, qMeta and qMeta.completeState, isSuperTracked)
         poi:Show()
     end
 
@@ -1222,6 +1463,7 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
         ApplyOverflowBaseFont(block.HeaderText, nativeSample.headerFont, nativeSample.headerSize, nativeSample.headerFlags)
     end
     ApplyFontToFontString(block.HeaderText, fontPath)
+    block.HeaderText:SetHeight(0)
     block.HeaderText:SetWidth(math.max(40, blockWidth - 4))
     local rawTitle = (qMeta and SafeStr(qMeta.title)) or ("Quest " .. tostring(qid))
     block.questTitle = rawTitle
@@ -1277,10 +1519,12 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
         line:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", 0, -2)
         line:SetPoint("RIGHT", block, "RIGHT", -4, 0)
         line:SetWidth(lineWidth)
+        line.Text:SetHeight(0)
         line.Text:SetWidth(textWidth)
 
         line.Text:SetText(obj.text)
-        if obj.finished and qMeta and qMeta.completeState ~= 1 then
+        line._isFinished = (obj.finished and qMeta and qMeta.completeState ~= 1) and true or false
+        if line._isFinished then
             line.Dash:SetTextColor(0.55, 0.55, 0.55)
             line.Text:SetTextColor(0.55, 0.55, 0.55)
         else
@@ -1312,6 +1556,7 @@ local function RelayoutOverflowBlockWidth(block, blockWidth)
     if not block or not blockWidth or blockWidth <= 80 then return nil end
     block:SetWidth(blockWidth)
     if not block.HeaderText then return nil end
+    block.HeaderText:SetHeight(0)
     block.HeaderText:SetWidth(math.max(40, blockWidth - 4))
     local totalHeight = math.max(14, SafeNum(block.HeaderText:GetStringHeight()) or 14)
     local lineWidth = math.max(40, blockWidth - 4)
@@ -1320,6 +1565,7 @@ local function RelayoutOverflowBlockWidth(block, blockWidth)
         if line:IsShown() then
             line:SetWidth(lineWidth)
             if line.Text then
+                line.Text:SetHeight(0)
                 line.Text:SetWidth(textWidth)
                 local lineH = math.max(12, SafeNum(line.Text:GetStringHeight()) or 12)
                 line:SetHeight(lineH)
@@ -1770,6 +2016,7 @@ local function UpdateTrackerScrollBar(tracker, contents, finalHeight, scrollInde
     end
 
     local sbHeight = math.max(48, (finalHeight or 120) - 10)
+    sb:SetFrameLevel(((contents and contents.GetFrameLevel and contents:GetFrameLevel()) or 5) + 12)
     sb:SetHeight(sbHeight)
     sb:Show()
 
@@ -1906,8 +2153,14 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
         return
     end
 
+    if InCombatLockdown and InCombatLockdown() then
+        self._hadCombatTrackerUpdate = true
+    end
+
     self._inTrackerLayout = true
 
+    local function RunTrackerZoneLayout()
+    local fontPath = self:GetTrackerFontPath()
     local questToZone, zoneOrder = self:GetQuestZoneLookup()
     local titleToQuestID = {}
     for qid, data in pairs(questToZone) do
@@ -1929,11 +2182,31 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
             HideCustomTrackerOverlays(tracker)
         end
         for _, entry in ipairs(questBlocks) do
+            ApplyFontToTrackerBlock(entry.block, fontPath)
             ApplyBlockHeaderColor(entry.block, entry.questID, questToZone[entry.questID])
         end
         self:ApplyTrackerStyle(tracker)
-        self._inTrackerLayout = false
         return
+    end
+
+    local defaultLeftOffset = 0
+    local defaultRightOffset = 0
+    local defaultWidth = SafeNum(contents:GetWidth()) or 235
+    local startY = 10
+
+    for _, entry in ipairs(questBlocks) do
+        local bs = BS(entry.block)
+        if bs.leftOffset ~= nil then
+            defaultLeftOffset = bs.leftOffset
+            defaultRightOffset = bs.rightOffset or 0
+            if bs.width and bs.width > 80 then
+                defaultWidth = bs.width
+            end
+            if bs.topOffset then
+                startY = math.max(10, bs.topOffset)
+            end
+            break
+        end
     end
 
     HideAllOverflowQuestBlocks(tracker)
@@ -1964,7 +2237,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
             table.sort(overflowQuests, function(a, b)
                 return (a.meta.questOrder or 0) < (b.meta.questOrder or 0)
             end)
-            local blockWidth = SafeNum(contents:GetWidth()) or 235
+            local blockWidth = (defaultWidth and defaultWidth > 80) and defaultWidth or (SafeNum(contents:GetWidth()) or 235)
             for idx, item in ipairs(overflowQuests) do
                 local overflowBlock = AcquireOverflowQuestBlock(tracker, contents, idx, item.qid, item.meta, blockWidth)
                 questBlocks[#questBlocks + 1] = {
@@ -1980,7 +2253,6 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
         HideAllTrackerZoneHeaders(tracker)
         if ts.headerZoneBtn then ts.headerZoneBtn:Hide() end
         if ts.scrollBar then ts.scrollBar:Hide() end
-        self._inTrackerLayout = false
         return
     end
 
@@ -1995,26 +2267,6 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
         self:EnsureTrackerHeaderZoneButton(tracker)
         if ts.headerZoneBtn then
             ts.headerZoneBtn:Show()
-        end
-    end
-
-    local defaultLeftOffset = 0
-    local defaultRightOffset = 0
-    local defaultWidth = SafeNum(contents:GetWidth()) or 235
-    local startY = 10
-
-    for _, entry in ipairs(questBlocks) do
-        local bs = BS(entry.block)
-        if bs.leftOffset ~= nil then
-            defaultLeftOffset = bs.leftOffset
-            defaultRightOffset = bs.rightOffset or 0
-            if bs.width and bs.width > 80 then
-                defaultWidth = bs.width
-            end
-            if bs.topOffset then
-                startY = math.max(10, bs.topOffset)
-            end
-            break
         end
     end
 
@@ -2082,6 +2334,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
             grp.entries[#grp.entries + 1] = entry
         end
 
+        ApplyFontToTrackerBlock(entry.block, fontPath)
         ApplyBlockHeaderColor(entry.block, qid, qMeta)
         AttachTrackerMouseWheel(entry.block, tracker)
         if entry.block and entry.block.HeaderButton then
@@ -2147,7 +2400,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
         for bIdx, entry in ipairs(questBlocks) do
             local b = entry.block
             local bs = BS(b)
-            local bHeight = bs.compactHeight or SafeNum(b.height) or bs.height or SafeNum(b:GetHeight()) or 36
+            local bHeight = MeasureBlockHeight(b, bs)
             renderItems[#renderItems + 1] = {
                 type = "QUEST",
                 grp = nil,
@@ -2222,7 +2475,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
                 for bIdx, entry in ipairs(grp.entries) do
                     local b = entry.block
                     local bs = BS(b)
-                    local bHeight = bs.compactHeight or SafeNum(b.height) or bs.height or SafeNum(b:GetHeight()) or 36
+                    local bHeight = MeasureBlockHeight(b, bs)
                     renderItems[#renderItems + 1] = {
                         type = "QUEST",
                         grp = grp,
@@ -2303,6 +2556,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
         hBtn.grpEntries = grp.entries
         hBtn.questCount = #grp.entries
         hBtn.isCollapsed = isCollapsed
+        hBtn:SetFrameLevel(((contents and contents.GetFrameLevel and contents:GetFrameLevel()) or 5) + 4)
         hBtn:SetHeight(TRACKER_ZONE_HEADER_HEIGHT)
         if scrollbarPad > 0 and defaultWidth then
             hBtn:SetWidth(defaultWidth - scrollbarPad)
@@ -2410,10 +2664,19 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
                     end
                     if bWidth and bWidth > 80 then
                         local targetW = scrollbarPad > 0 and (bWidth - scrollbarPad) or bWidth
-                        if CustomOverflowBlocks[b] and scrollbarPad > 0 then
+                        if CustomOverflowBlocks[b] then
                             bHeight = RelayoutOverflowBlockWidth(b, targetW) or bHeight
                         else
                             b:SetWidth(targetW)
+                        end
+                    end
+                    if CustomOverflowBlocks[b] then
+                        local ovLevel = ((contents and contents.GetFrameLevel and contents:GetFrameLevel()) or 5) + 4
+                        b:EnableMouse(true)
+                        b:SetFrameLevel(ovLevel)
+                        if b.poiButton then
+                            b.poiButton:EnableMouse(true)
+                            b.poiButton:SetFrameLevel(ovLevel + 1)
                         end
                     end
                     if bHeight and bHeight > 8 then
@@ -2477,8 +2740,15 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     UpdateTrackerScrollBar(tracker, contents, sbTargetHeight, scrollIndex, maxScrollIndex, visibleItemCount, totalItems)
 
     self:ApplyTrackerStyle(tracker)
+    end
 
+    local ok, err = pcall(RunTrackerZoneLayout)
     self._inTrackerLayout = false
+    if not ok and err then
+        if type(_G.geterrorhandler) == "function" then
+            _G.geterrorhandler()(err)
+        end
+    end
 end
 
 local function HandleTrackerQuestClick(block, mouseButton)
@@ -2541,16 +2811,37 @@ local function HookSingleTrackerModule(tracker)
         ts.headerClickHooked = true
         local origOnBlockHeaderClick = tracker.OnBlockHeaderClick
         tracker.OnBlockHeaderClick = function(self, block, mouseButton, ...)
-            if not (IsModifiedClick and IsModifiedClick()) then
-                local qid = SafeNum(block and (block.id or block.questID))
-                if qid and qid > 0 then
-                    if mouseButton == "LeftButton" and FQL and FQL.OpenToQuest then
-                        FQL:OpenToQuest(qid)
+            local qid = SafeNum(block and (block.id or block.questID))
+            if qid and qid > 0 then
+                local logIdx = FQL.GetLogIndexForQuest and FQL.GetLogIndexForQuest(qid)
+                local info = logIdx and GetLogEntryInfo(logIdx)
+                local title = (info and SafeStr(info.title)) or ("Quest " .. tostring(qid))
+                local level = info and SafeNum(info.level)
+
+                if IsModifiedClick and IsModifiedClick("CHATLINK") then
+                    if FQL.TryInsertQuestChatLink and FQL.TryInsertQuestChatLink(qid, title, level) then
                         return
+                    end
+                end
+                if IsModifiedClick and IsModifiedClick("QUESTWATCHTOGGLE") then
+                    if FQL.ToggleQuestWatchByID then
+                        FQL.ToggleQuestWatchByID(qid, logIdx)
+                        if FQL.Refresh then
+                            FQL:Refresh()
+                        end
+                        return
+                    end
+                end
+                if not (IsModifiedClick and IsModifiedClick()) then
+                    if mouseButton == "LeftButton" then
+                        if TryShowAutoCompleteQuest(qid) then
+                            return
+                        end
+                        if FQL and FQL.OpenToQuest then
+                            FQL:OpenToQuest(qid)
+                            return
+                        end
                     elseif mouseButton == "RightButton" then
-                        local logIdx = FQL.GetLogIndexForQuest and FQL.GetLogIndexForQuest(qid)
-                        local info = logIdx and GetLogEntryInfo(logIdx)
-                        local title = (info and SafeStr(info.title)) or ("Quest " .. tostring(qid))
                         ShowOverflowQuestContextMenu(block, qid, logIdx, title)
                         return
                     end
@@ -2585,6 +2876,68 @@ function FQL:RefreshObjectiveTracker()
     end
     if _G.CampaignQuestObjectiveTracker then
         self:ApplyTrackerZoneLayout(_G.CampaignQuestObjectiveTracker, false)
+    end
+end
+
+function FQL:DebugTrackerUnderCursor()
+    local foci = {}
+    if type(_G.GetMouseFoci) == "function" then
+        local ok, res = pcall(_G.GetMouseFoci)
+        if ok and type(res) == "table" then
+            foci = res
+        end
+    elseif type(_G.GetMouseFocus) == "function" then
+        local ok, res = pcall(_G.GetMouseFocus)
+        if ok and res then
+            foci = { res }
+        end
+    end
+
+    local tracker = _G.QuestObjectiveTracker
+    local contents = tracker and (tracker.ContentsFrame or tracker)
+    local ts = tracker and TState[tracker]
+    local overflowShown = 0
+    if ts and ts.overflowBlocks then
+        for _, ob in ipairs(ts.overflowBlocks) do
+            if ob and ob.IsShown and ob:IsShown() then
+                overflowShown = overflowShown + 1
+            end
+        end
+    end
+    local inCombat = (InCombatLockdown and InCombatLockdown()) and "YES" or "NO"
+    local clips = (contents and contents.DoesClipChildren and contents:DoesClipChildren()) and "YES" or "NO"
+    print(string.format(
+        "|cffffd200FQL Tracker Debug:|r combat=%s inLayout=%s clips=%s scroll=%d/%d shownQ=%d/%d overflowShown=%d",
+        inCombat,
+        tostring(self._inTrackerLayout == true),
+        clips,
+        (ts and ts.scrollIndex) or 1,
+        (ts and ts.maxScrollIndex) or 1,
+        (ts and ts.shownTrackedQuests) or 0,
+        (ts and ts.totalTrackedQuests) or 0,
+        overflowShown
+    ))
+    if #foci == 0 then
+        print("  Under cursor: <none>")
+        return
+    end
+    for i = 1, math.min(#foci, 6) do
+        local f = foci[i]
+        if f then
+            local name = (f.GetName and f:GetName()) or tostring(f)
+            local otype = (f.GetObjectType and f:GetObjectType()) or "?"
+            local strata = (f.GetFrameStrata and f:GetFrameStrata()) or "?"
+            local lvl = (f.GetFrameLevel and f:GetFrameLevel()) or -1
+            local w = (f.GetWidth and SafeNum(f:GetWidth())) or 0
+            local h = (f.GetHeight and SafeNum(f:GetHeight())) or 0
+            local mouse = (f.IsMouseEnabled and f:IsMouseEnabled()) and "mouse" or "noMouse"
+            local tag = CustomOverflowBlocks[f] and " [FQL_OVERFLOW]" or (CustomZoneHeaders[f] and " [FQL_ZONE]" or "")
+            local qid = SafeNum(f.questID or f.id)
+            print(string.format(
+                "  [%d] %s (%s) %s L%d %.0fx%.0f %s qid=%s%s",
+                i, tostring(name), tostring(otype), tostring(strata), lvl, w, h, mouse, tostring(qid or "-"), tag
+            ))
+        end
     end
 end
 
