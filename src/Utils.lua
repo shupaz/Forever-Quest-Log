@@ -1241,10 +1241,34 @@ local function AbandonAllQuests()
 end
 
 local function ShareSelectedQuest(questID)
-    -- QuestLogPushQuest() is a Blizzard-protected function on WoW Forever (16001)
-    -- and triggers ADDON_ACTION_BLOCKED whenever invoked from addon code.
-    if UIErrorsFrame then
-        UIErrorsFrame:AddMessage("Quest sharing is restricted to Blizzard's default Quest Log on WoW Forever.", 1, 0.82, 0)
+    if InCombatLockdown and InCombatLockdown() then
+        if UIErrorsFrame then
+            UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or "Cannot share quests while in combat.", 1, 0.1, 0.1)
+        end
+        return
+    end
+    questID = SafeNum(questID)
+    if not questID or questID <= 0 then return end
+    if IsInGroup and not IsInGroup() then
+        if UIErrorsFrame then
+            UIErrorsFrame:AddMessage(ERR_QUEST_PUSH_NOT_IN_PARTY_S or "You are not in a party.", 1, 0.1, 0.1)
+        end
+        return
+    end
+    if C_QuestLog and C_QuestLog.IsPushableQuest then
+        local okP, pushable = pcall(C_QuestLog.IsPushableQuest, questID)
+        if okP and not pushable then
+            if UIErrorsFrame then
+                UIErrorsFrame:AddMessage(ERR_QUEST_PUSH_INVALID_S or "This quest cannot be shared.", 1, 0.1, 0.1)
+            end
+            return
+        end
+    end
+    local logIndex = GetLogIndexForQuest(questID)
+    if not logIndex then return end
+    SelectLogQuest(questID, logIndex)
+    if QuestLogPushQuest then
+        QuestLogPushQuest(logIndex)
     end
 end
 

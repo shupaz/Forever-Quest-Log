@@ -201,6 +201,51 @@ end
 -- Context Menu for Quest Rows
 -- ============================================================
 
+local function CanShareQuestNow(questID)
+    questID = SafeNum(questID)
+    if not questID or questID <= 0 then
+        return false, "Select a quest to share."
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        return false, "Cannot share quests while in combat."
+    end
+    local isPushable = false
+    if C_QuestLog and C_QuestLog.IsPushableQuest then
+        local ok, pushable = pcall(C_QuestLog.IsPushableQuest, questID)
+        if ok and pushable == true then
+            isPushable = true
+        end
+    elseif GetQuestLogPushable then
+        local logIdx = GetLogIndexForQuest(questID)
+        if logIdx then
+            SelectLogQuest(questID, logIdx)
+            local ok, pushable = pcall(GetQuestLogPushable)
+            if ok and (pushable == true or pushable == 1) then
+                isPushable = true
+            end
+        end
+    end
+    if not isPushable then
+        return false, "This quest cannot be shared."
+    end
+    if IsInGroup and not IsInGroup() then
+        return false, "Join a party or raid to share this quest."
+    end
+    return true, "Share the selected quest with your party members."
+end
+
+function FQL:UpdateShareButtonState()
+    local frame = self.frame
+    if not frame or not frame.shareBtn then return end
+    local canShare, reason = CanShareQuestNow(self.selectedQuestID)
+    frame.shareBtn._shareTooltipBody = reason
+    if canShare then
+        frame.shareBtn:Enable()
+    else
+        frame.shareBtn:Disable()
+    end
+end
+
 function FQL:ShowQuestContextMenu(anchorButton, questEntry)
     if not questEntry or not questEntry.questID then return end
     local menu = self.contextMenu
@@ -233,6 +278,7 @@ function FQL:ShowQuestContextMenu(anchorButton, questEntry)
     local logIndex = questEntry.logIndex
     local watched = IsQuestWatchedByID(questID, logIndex)
     local superTracked = IsQuestSuperTracked(questID)
+    local canShare, shareReason = CanShareQuestNow(questID)
 
     local actions = {
         {
@@ -263,9 +309,12 @@ function FQL:ShowQuestContextMenu(anchorButton, questEntry)
         },
         {
             label = "Share Quest with Party",
-            disabled = true,
-            tooltipTitle = SHARE_QUEST or "Share Quest",
-            tooltipBody = "WoW Forever restricts quest sharing (QuestLogPushQuest) to Blizzard's default Quest Log.\n|cffffd200Tip:|r Use Link Quest in Chat to link this quest to your party.",
+            disabled = not canShare,
+            fn = function()
+                ShareSelectedQuest(questID)
+            end,
+            tooltipTitle = not canShare and (SHARE_QUEST or "Share Quest") or nil,
+            tooltipBody = not canShare and shareReason or nil,
         },
         {
             label = "Wowhead Quest Link",
@@ -840,10 +889,10 @@ end
 
 -- Dynamically inspect Blizzard's UIPanelWindows registry and ShowUIPanel/HideUIPanel
 -- so we never have to hardcode individual frame names.
-local hookedBlizzardPanels = {}
+local hookedBlizzardPanels = setmetatable({}, { __mode = "k" })
 
 local function IsFrameShownSafe(f)
-    if not f or type(f.IsShown) ~= "function" then return false end
+    if not f or (f.IsForbidden and f:IsForbidden()) or type(f.IsShown) ~= "function" then return false end
     local ok, shown = pcall(f.IsShown, f)
     return ok and shown == true
 end
@@ -903,7 +952,12 @@ local function GetPanelRightEdge(frameName, f, info, myScale)
 end
 
 local function HookPanelHideOnce(f)
-    if not f or f == _G.WorldMapFrame or hookedBlizzardPanels[f] or type(f.HookScript) ~= "function" then return end
+    if not f or f == _G.WorldMapFrame or hookedBlizzardPanels[f] then return end
+    if InCombatLockdown and InCombatLockdown() then return end
+    if f.IsForbidden and f:IsForbidden() then return end
+    if f.IsProtected and f:IsProtected() then return end
+    if f == _G.GameMenuFrame or f == _G.SettingsPanel then return end
+    if type(f.HookScript) ~= "function" then return end
     hookedBlizzardPanels[f] = true
     f:HookScript("OnShow", function()
         if FQL.frame and IsFrameShownSafe(FQL.frame) then
@@ -923,9 +977,13 @@ local function GetActiveBlizzardPanels()
     local seen = {}
 
     local function CheckFrame(frameName, f, info)
-        if not f or f == FQL.frame or seen[f] or not IsFrameShownSafe(f) then return end
+        if not f or f == FQL.frame or seen[f] then return end
+        if f.IsForbidden and f:IsForbidden() then return end
+        if not IsFrameShownSafe(f) then return end
         seen[f] = true
-        HookPanelHideOnce(f)
+        if not (InCombatLockdown and InCombatLockdown()) then
+            HookPanelHideOnce(f)
+        end
         local _, isWide = GetUIPanelWidthAndArea(frameName, f, info)
         if isWide then
             widePanels[#widePanels + 1] = { name = frameName, frame = f, info = info }
@@ -992,12 +1050,15 @@ function FQL:UpdateDefaultPanelPosition()
 end
 
 function FQL:HookKnownPanels()
+    if InCombatLockdown and InCombatLockdown() then return end
     for _, name in ipairs({ "GameMenuFrame", "SettingsPanel" }) do
         local f = _G[name]
-        if f and not hookedBlizzardPanels[f] and type(f.HookScript) == "function" then
+        if f and not hookedBlizzardPanels[f] and not (f.IsForbidden and f:IsForbidden()) and type(f.HookScript) == "function" then
             hookedBlizzardPanels[f] = true
             f:HookScript("OnShow", function()
-                FQL:Close()
+                if FQL.frame and IsFrameShownSafe(FQL.frame) then
+                    FQL:Close()
+                end
             end)
         end
     end
@@ -1010,12 +1071,13 @@ function FQL:SetupDefaultPanelHooks()
 
     if type(_G.ShowUIPanel) == "function" then
         hooksecurefunc("ShowUIPanel", function(panelFrame)
+            if not (FQL.frame and IsFrameShownSafe(FQL.frame)) then
+                return
+            end
             if panelFrame and panelFrame ~= FQL.frame then
                 HookPanelHideOnce(panelFrame)
             end
-            if FQL.frame and IsFrameShownSafe(FQL.frame) then
-                FQL:UpdateDefaultPanelPosition()
-            end
+            FQL:UpdateDefaultPanelPosition()
         end)
     end
 
@@ -1675,10 +1737,23 @@ function FQL:CreateMainFrame()
         SHARE_QUEST_ABBREV or "Push Quest",
         92,
         frame.abandonBtn, "BOTTOMRIGHT", 5, 0,
-        nil,
-        (SHARE_QUEST or "Share Quest") .. " (Restricted)",
-        "WoW Forever restricts quest sharing (QuestLogPushQuest) to Blizzard's default Quest Log.\n|cffffd200Tip:|r Use Link in Chat to share the quest link with your party."
+        function()
+            if FQL.selectedQuestID then
+                ShareSelectedQuest(FQL.selectedQuestID)
+            end
+        end
     )
+    frame.shareBtn:SetScript("OnEnter", function(self)
+        if not GameTooltip then return end
+        local _, reason = CanShareQuestNow(FQL.selectedQuestID)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(SHARE_QUEST or "Share Quest", 1, 0.82, 0)
+        GameTooltip:AddLine(reason or "Share the selected quest with your party members.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    frame.shareBtn:SetScript("OnLeave", function()
+        if GameTooltip then GameTooltip:Hide() end
+    end)
     if frame.shareBtn.SetMotionScriptsWhileDisabled then
         frame.shareBtn:SetMotionScriptsWhileDisabled(true)
     end
@@ -2484,7 +2559,7 @@ function FQL:RefreshQuestDetail()
     frame.noSelectionText:Hide()
     frame.detailScroll:Show()
     frame.abandonBtn:Enable()
-    frame.shareBtn:Disable()
+    self:UpdateShareButtonState()
     if frame.linkChatBtn then frame.linkChatBtn:Enable() end
     frame.trackBtn:Enable()
     frame.mapBtn:Enable()

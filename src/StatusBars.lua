@@ -13,6 +13,10 @@ local TextState = setmetatable({}, { __mode = "k" })
 local statusBarRefreshQueued = false
 local DEFAULT_PREVIEW_RGB = { 1.00, 0.82, 0.15 }
 
+local function IsInCombat()
+    return InCombatLockdown and InCombatLockdown()
+end
+
 local function BS(bar)
     local s = BarState[bar]
     if not s then
@@ -61,10 +65,6 @@ local function GetCompletedQuestsXP()
     end
 
     if numEntries > 0 and FQL.GetLogEntryInfo then
-        local prevSelected
-        local changedSelection = false
-        local prevRefreshing = FQL._isRefreshing
-
         for i = 1, numEntries do
             local info = FQL.GetLogEntryInfo(i)
             if info and not info.isHeader and not info.isHidden then
@@ -75,17 +75,6 @@ local function GetCompletedQuestsXP()
                     if GetQuestLogRewardXP then
                         local okX, xp = pcall(GetQuestLogRewardXP, qid)
                         xp = okX and SafeNum(xp) or nil
-                        if (not xp or xp <= 0) and C_QuestLog and C_QuestLog.SetSelectedQuest then
-                            if not changedSelection and C_QuestLog.GetSelectedQuest then
-                                local okS, cur = pcall(C_QuestLog.GetSelectedQuest)
-                                if okS then prevSelected = cur end
-                            end
-                            changedSelection = true
-                            FQL._isRefreshing = true
-                            pcall(C_QuestLog.SetSelectedQuest, qid)
-                            okX, xp = pcall(GetQuestLogRewardXP)
-                            xp = okX and SafeNum(xp) or nil
-                        end
                         if xp and xp > 0 then
                             totalXP = totalXP + xp
                         end
@@ -93,11 +82,6 @@ local function GetCompletedQuestsXP()
                 end
             end
         end
-
-        if changedSelection and prevSelected and C_QuestLog and C_QuestLog.SetSelectedQuest then
-            pcall(C_QuestLog.SetSelectedQuest, prevSelected)
-        end
-        FQL._isRefreshing = prevRefreshing
     end
 
     return totalXP, completedCount
@@ -153,9 +137,8 @@ local function ApplyTextVisibility(bar, textObj, alwaysShow, forceHide)
         if textObj.SetAlpha then pcall(textObj.SetAlpha, textObj, 1) end
         if textObj.Show then pcall(textObj.Show, textObj) end
     else
-        if type(bar.HideText) == "function" then
-            pcall(bar.HideText, bar)
-        end
+        -- Never invoke Blizzard's bar:HideText() from insecure code (taints StatusTrackingBarMixin
+        -- fields inside EditMode-managed MainStatusTrackingBarContainer). Hide only the FontString.
         if textObj.Hide then
             pcall(textObj.Hide, textObj)
         end
@@ -198,8 +181,8 @@ end
 
 local function HideQuestXPPreview(bar)
     local bs = bar and BarState[bar]
-    if bs and bs.questPreviewTex then
-        bs.questPreviewTex:Hide()
+    if bs and bs.questPreviewFrame then
+        bs.questPreviewFrame:Hide()
     end
 end
 
@@ -210,14 +193,36 @@ local function UpdateQuestXPPreview(bar, curXP, maxXP, questXP)
         return
     end
 
-    local statusBar = bar.StatusBar or bar
-    if not statusBar or type(statusBar.GetWidth) ~= "function" then
+    if (bar.IsVisible and not bar:IsVisible()) then
         HideQuestXPPreview(bar)
         return
     end
 
-    local okW, barWidth = pcall(statusBar.GetWidth, statusBar)
-    if not okW or not SafeNum(barWidth) or barWidth <= 1 then
+    local statusBar = bar.StatusBar or bar
+    if not statusBar or type(statusBar.GetRect) ~= "function" or (statusBar.IsVisible and not statusBar:IsVisible()) then
+        HideQuestXPPreview(bar)
+        return
+    end
+
+    local okR, left, bottom, width, height = pcall(statusBar.GetRect, statusBar)
+    left = okR and SafeNum(left) or nil
+    bottom = okR and SafeNum(bottom) or nil
+    width = okR and SafeNum(width) or nil
+    height = okR and SafeNum(height) or nil
+    if not left or not bottom or not width or not height or width <= 1 or height <= 1 then
+        HideQuestXPPreview(bar)
+        return
+    end
+
+    local sScale = (statusBar.GetEffectiveScale and SafeNum(statusBar:GetEffectiveScale())) or 1
+    local uScale = (UIParent and UIParent.GetEffectiveScale and SafeNum(UIParent:GetEffectiveScale())) or 1
+    if sScale <= 0 then sScale = 1 end
+    if uScale <= 0 then uScale = 1 end
+    local scaleFactor = sScale / uScale
+
+    local curRatio = math.max(0, math.min(1, curXP / maxXP))
+    local questRatio = math.max(0, math.min(1 - curRatio, questXP / maxXP))
+    if questRatio <= 0.001 then
         HideQuestXPPreview(bar)
         return
     end
@@ -236,39 +241,48 @@ local function UpdateQuestXPPreview(bar, curXP, maxXP, questXP)
     local alpha = SafeNum(db.xpBarQuestPreviewAlpha) or 0.65
     if alpha < 0.1 then alpha = 0.1 elseif alpha > 1.0 then alpha = 1.0 end
 
+    -- Use a standalone UIParent-parented overlay frame positioned in UIParent coordinates so we
+    -- never create child regions on Blizzard's StatusBar or create anchor dependencies into
+    -- EditMode's MainStatusTrackingBarContainer.
     local bs = BS(bar)
-    if not bs.questPreviewTex then
-        local tex = statusBar:CreateTexture(nil, "ARTWORK", nil, 1)
+    if not bs.questPreviewFrame then
+        local overlay = CreateFrame("Frame", nil, UIParent)
+        overlay:EnableMouse(false)
+        local tex = overlay:CreateTexture(nil, "ARTWORK", nil, 1)
+        tex:SetAllPoints()
         local okTex = pcall(tex.SetTexture, tex, "Interface\\TargetingFrame\\UI-StatusBar")
         if okTex and tex:GetTexture() then
-            tex._fqlHasStatusTex = true
+            bs.questPreviewHasStatusTex = true
         else
             tex:SetColorTexture(1, 1, 1, 1)
-            tex._fqlHasStatusTex = false
+            bs.questPreviewHasStatusTex = false
         end
+        bs.questPreviewFrame = overlay
         bs.questPreviewTex = tex
     end
 
-    local curRatio = math.max(0, math.min(1, curXP / maxXP))
-    local questRatio = math.max(0, math.min(1 - curRatio, questXP / maxXP))
-    if questRatio <= 0.001 then
-        HideQuestXPPreview(bar)
-        return
-    end
-
-    local startX = barWidth * curRatio
-    local previewW = barWidth * questRatio
+    local overlay = bs.questPreviewFrame
     local tex = bs.questPreviewTex
-    if tex._fqlHasStatusTex then
+    if bs.questPreviewHasStatusTex then
         tex:SetVertexColor(rgb[1], rgb[2], rgb[3], alpha)
     else
         tex:SetColorTexture(rgb[1], rgb[2], rgb[3], alpha)
     end
-    tex:ClearAllPoints()
-    tex:SetPoint("TOPLEFT", statusBar, "TOPLEFT", startX, -1)
-    tex:SetPoint("BOTTOMLEFT", statusBar, "BOTTOMLEFT", startX, 1)
-    tex:SetWidth(previewW)
-    tex:Show()
+
+    local strata = (statusBar.GetFrameStrata and statusBar:GetFrameStrata()) or "LOW"
+    local level = ((statusBar.GetFrameLevel and SafeNum(statusBar:GetFrameLevel())) or 2) + 1
+    overlay:SetFrameStrata(strata)
+    overlay:SetFrameLevel(level)
+
+    local uLeft = (left + (width * curRatio)) * scaleFactor
+    local uBottom = (bottom + 1) * scaleFactor
+    local uWidth = math.max(1, (width * questRatio) * scaleFactor)
+    local uHeight = math.max(1, (height - 2) * scaleFactor)
+
+    overlay:ClearAllPoints()
+    overlay:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", uLeft, uBottom)
+    overlay:SetSize(uWidth, uHeight)
+    overlay:Show()
 end
 
 local function FormatXPString(fmt, curXP, maxXP, questXP)
@@ -386,24 +400,31 @@ local function BuildReputationBarText()
     return FormatRepString(fmt, name, standingLabel, cur, span, rem)
 end
 
-local function RevertBarToDefault(bar, textObj)
-    ApplyOrRevertBarFont(textObj, true, false)
+local function RevertBarToDefault(bar, textObj, isExp)
+    ApplyOrRevertBarFont(textObj, isExp, false)
     HideQuestXPPreview(bar)
-    if type(bar.UpdateText) == "function" then
-        pcall(bar.UpdateText, bar)
-    end
+    -- Never invoke Blizzard's bar:UpdateText() or bar:HideText() directly from addon code;
+    -- only revert our FontString styling/visibility and let Blizzard's secure updates own the bar.
     local isHovered = bar.IsMouseOver and bar:IsMouseOver()
-    if not isHovered then
-        if type(bar.HideText) == "function" then
-            pcall(bar.HideText, bar)
-        elseif textObj.Hide then
-            pcall(textObj.Hide, textObj)
+    if isExp then
+        local curXP = UnitXP and SafeNum(UnitXP("player")) or 0
+        local maxXP = UnitXPMax and SafeNum(UnitXPMax("player")) or 0
+        if maxXP > 0 and textObj.SetText then
+            pcall(textObj.SetText, textObj, string.format("XP: %s / %s", FormatNumber(curXP), FormatNumber(maxXP)))
         end
+    end
+    if not isHovered and textObj.Hide then
+        pcall(textObj.Hide, textObj)
     end
 end
 
 local function ApplyEnhancementToBar(bar, forceHide)
     if not bar then return end
+    if bar.IsForbidden and bar:IsForbidden() then return end
+    if IsInCombat() then
+        FQL._needsStatusBarCombatRefresh = true
+        return
+    end
     local bs = BS(bar)
     if bs.updating then return end
     local textObj = GetBarTextObject(bar)
@@ -414,7 +435,7 @@ local function ApplyEnhancementToBar(bar, forceHide)
 
     if IsExpBar(bar) then
         if db.enhanceExpBar == false then
-            RevertBarToDefault(bar, textObj)
+            RevertBarToDefault(bar, textObj, true)
         else
             ApplyOrRevertBarFont(textObj, true, true)
             local customText, curXP, maxXP, questXP = BuildExpBarText()
@@ -429,7 +450,7 @@ local function ApplyEnhancementToBar(bar, forceHide)
     elseif IsReputationBar(bar) then
         HideQuestXPPreview(bar)
         if db.enhanceRepBar == false then
-            RevertBarToDefault(bar, textObj)
+            RevertBarToDefault(bar, textObj, false)
         else
             ApplyOrRevertBarFont(textObj, false, true)
             local customText = BuildReputationBarText()
@@ -445,6 +466,11 @@ end
 
 local function HookSingleBar(bar)
     if not bar or hookedBars[bar] then return end
+    if bar.IsForbidden and bar:IsForbidden() then return end
+    if IsInCombat() then
+        FQL._needsStatusBarCombatRefresh = true
+        return
+    end
     hookedBars[bar] = true
 
     if type(bar.UpdateText) == "function" then
@@ -461,6 +487,9 @@ local function HookSingleBar(bar)
         bar:HookScript("OnShow", function(self)
             ApplyEnhancementToBar(self)
         end)
+        bar:HookScript("OnHide", function(self)
+            HideQuestXPPreview(self)
+        end)
         bar:HookScript("OnEnter", function(self)
             ApplyEnhancementToBar(self)
         end)
@@ -472,6 +501,7 @@ end
 
 local function CollectAndUpdateBars(root, depth)
     if not root or (depth or 0) > 4 then return end
+    if root.IsForbidden and root:IsForbidden() then return end
     local textObj = GetBarTextObject(root)
     if textObj and (IsExpBar(root) or IsReputationBar(root)) then
         HookSingleBar(root)
@@ -486,12 +516,24 @@ local function CollectAndUpdateBars(root, depth)
 end
 
 function FQL:RefreshStatusBars()
+    if IsInCombat() then
+        FQL._needsStatusBarCombatRefresh = true
+        return
+    end
+    local db = shupazForeverQuestLogDB or {}
+    if db.enhanceExpBar == false and db.enhanceRepBar == false and not next(hookedBars) then
+        return
+    end
     CollectAndUpdateBars(_G.MainStatusTrackingBarContainer, 0)
     CollectAndUpdateBars(_G.SecondaryStatusTrackingBarContainer, 0)
     CollectAndUpdateBars(_G.StatusTrackingBarManager, 0)
 end
 
 function FQL:ScheduleStatusBarRefresh()
+    if IsInCombat() then
+        FQL._needsStatusBarCombatRefresh = true
+        return
+    end
     if statusBarRefreshQueued then return end
     statusBarRefreshQueued = true
     if C_Timer and C_Timer.After then
@@ -530,6 +572,9 @@ function FQL:OpenQuestPreviewColorPicker()
             db.xpBarQuestPreviewAlpha = a
         end
         self:RefreshStatusBars()
+        if self.optionsPanel and self.optionsPanel.UpdateControlStates then
+            self.optionsPanel:UpdateControlStates()
+        end
     end
 
     local function OnColorChanged()
@@ -559,6 +604,9 @@ function FQL:OpenQuestPreviewColorPicker()
         db.xpBarQuestPreviewB = b
         db.xpBarQuestPreviewAlpha = a
         self:RefreshStatusBars()
+        if self.optionsPanel and self.optionsPanel.UpdateControlStates then
+            self.optionsPanel:UpdateControlStates()
+        end
     end
 
     if _G.ColorPickerFrame.SetupColorPickerAndShow then

@@ -4,6 +4,21 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.17] - 2026-12-15
+
+### Changed
+- **Pure Lazy Canvas Options Panel**: Replaced Blizzard's `SettingsListTemplate`, `CreateVerticalLayout`, `Settings.RegisterAddOnSetting`, and `InitFrame` hooks in `src/Options.lua` with a standalone lazy Canvas layout (`Settings.RegisterCanvasLayoutCategory`) that builds controls on first `OnShow` using native local widgets (`MinimalSliderWithSteppersTemplate`, `SettingsCheckboxTemplate`, `WowStyle1DropdownTemplate`, and `MinimalScrollBar` via `ScrollUtil`), wider label columns, and a clickable XP preview color swatch.
+- **Quest Sharing Re-Enabled with Combat & Eligibility Validation**: Re-enabled the **Push Quest** bottom button and **Share Quest with Party** right-click menu action in `src/Utils.lua`, `src/QuestLog.lua`, and `src/Init.lua` with dynamic `CanShareQuestNow()` / `UpdateShareButtonState()` checks for pushability, party/raid membership, and combat lockdown (`PLAYER_REGEN_DISABLED` / `PLAYER_REGEN_ENABLED`) plus descriptive tooltips.
+
+### Fixed
+- **Battleground ActionBar / StanceBar / OverrideActionBar `ADDON_ACTION_BLOCKED` Taint**: Eliminated the taint vectors causing thousands of blocked protected calls (`StanceBar`, `StanceButton`, `MainActionBar`, `MultiBar*`, `ActionButton*`, `OverrideActionBarButton*`) during Battlegrounds and combat:
+  - **Status Bars (`src/StatusBars.lua`)**: Added `InCombatLockdown()` guards and `IsForbidden()` checks across bar hooking and refresh paths with deferred post-combat refresh (`_needsStatusBarCombatRefresh`), removed direct `bar:HideText()`, `bar:UpdateText()`, and `C_QuestLog.SetSelectedQuest` calls during bar updates, replaced `statusBar:CreateTexture(...)` inside Blizzard's `ExpStatusBar` with a standalone `UIParent`-parented overlay positioned via `GetRect()` + effective-scale ratio, and skipped scanning when both bar enhancements are disabled.
+  - **Objective Tracker (`src/Tracker.lua`)**: Restored strict `InCombatLockdown()` bailouts in `ApplyTrackerZoneLayout()`, `RefreshObjectiveTracker()`, and tracker hooking (hiding only FQL's own overlays on mid-combat Blizzard layouts and restoring cleanly on `PLAYER_REGEN_ENABLED`), replaced direct `QuestObjectiveTracker.OnBlockHeaderClick` / `CampaignQuestObjectiveTracker.OnBlockHeaderClick` overwrites with pooled addon-owned click overlays, skipped `ObjectiveTrackerFrame` scaling at default `1.0` (using `SetScaleBase` / raw `SetScale` when customized), and switched mousewheel hooking to `HookScript`-only.
+  - **MicroButton & Quest Details Hooks (`src/Hooks.lua`)**: Replaced direct `QuestLogMicroButton:RegisterForClicks` and `:SetScript("OnClick", ...)` mutations (which tainted `MicroMenu` / `OverrideActionBar` in BG vehicles) with a `UIParent`-parented screen-space overlay button (`shupaz_ForeverQuestLogMicroButtonOverlay`) synced via `GetRect()` and `GetHitRectInsets()`, switched `_G.QuestMapFrame_OpenToQuestDetails` from global overwrite to `hooksecurefunc`, and added combat deferral (`_needsMapSuppressCombatRefresh`) to `SuppressMapQuestLog()`.
+  - **UIPanel Hook Scoping & Event Deferral (`src/QuestLog.lua`, `src/Init.lua`)**: Scoped `hooksecurefunc("ShowUIPanel", ...)` to run only while the standalone Quest Log window is open, switched `hookedBlizzardPanels` to a weak-keyed table, skipped hooking during combat or on forbidden/protected panels, suppressed in-combat tracker/status-bar timer queuing, flushed deferred combat refreshes on `PLAYER_REGEN_ENABLED`, and synced overlays on `UI_SCALE_CHANGED`, `DISPLAY_SIZE_CHANGED`, `UPDATE_OVERRIDE_ACTIONBAR`, and `UPDATE_BONUS_ACTIONBAR`.
+
+---
+
 ## [v1.0.16] - 2026-12-05
 
 ### Added

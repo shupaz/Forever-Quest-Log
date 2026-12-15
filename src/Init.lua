@@ -188,6 +188,7 @@ eventFrame:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
 eventFrame:RegisterEvent("PLAYER_LEVEL_UP")
 eventFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
 eventFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+eventFrame:RegisterEvent("PLAYER_REGEN_DISABLED")
 eventFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 eventFrame:RegisterEvent("UPDATE_BINDINGS")
 eventFrame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
@@ -199,6 +200,10 @@ eventFrame:RegisterEvent("UPDATE_EXHAUSTION")
 eventFrame:RegisterEvent("UPDATE_FACTION")
 eventFrame:RegisterEvent("CVAR_UPDATE")
 eventFrame:RegisterEvent("VARIABLES_LOADED")
+eventFrame:RegisterEvent("UI_SCALE_CHANGED")
+eventFrame:RegisterEvent("DISPLAY_SIZE_CHANGED")
+pcall(eventFrame.RegisterEvent, eventFrame, "UPDATE_OVERRIDE_ACTIONBAR")
+pcall(eventFrame.RegisterEvent, eventFrame, "UPDATE_BONUS_ACTIONBAR")
 
 local refreshQueued = false
 local trackerRefreshQueued = false
@@ -207,6 +212,10 @@ local trackerForceRebuildPending = false
 local function ScheduleTrackerRefresh(forceRebuild)
     if forceRebuild then
         trackerForceRebuildPending = true
+    end
+    if InCombatLockdown and InCombatLockdown() then
+        FQL._needsTrackerCombatRefresh = true
+        return
     end
     if trackerRefreshQueued then return end
     trackerRefreshQueued = true
@@ -402,7 +411,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         if FQL._needsTrackerCombatRefresh then
             FQL._needsTrackerCombatRefresh = false
         end
+        if FQL.HookMicroButtonOverlaySources then
+            FQL.HookMicroButtonOverlaySources()
+        end
         SuppressMapQuestLog()
+        if FQL.ScheduleMicroButtonOverlaySync then
+            FQL.ScheduleMicroButtonOverlaySync(0.25)
+        end
         SetupObjectiveTrackerHooks()
         if FQL.ApplyQuestTextContrast then
             FQL:ApplyQuestTextContrast()
@@ -411,14 +426,43 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         return
     end
 
+    if event == "PLAYER_REGEN_DISABLED" then
+        if FQL.UpdateShareButtonState then
+            FQL:UpdateShareButtonState()
+        end
+        return
+    end
+
     if event == "PLAYER_REGEN_ENABLED" then
         if FQL._needsBindingUpdate then
             UpdateKeybindOverrides()
         end
+        if FQL._needsMapSuppressCombatRefresh then
+            FQL._needsMapSuppressCombatRefresh = false
+            SuppressMapQuestLog()
+        end
+        if FQL.UpdateShareButtonState then
+            FQL:UpdateShareButtonState()
+        end
+        if FQL.HookKnownPanels then
+            FQL:HookKnownPanels()
+        end
+        if FQL.HookMicroButtonOverlaySources then
+            FQL.HookMicroButtonOverlaySources()
+        end
+        if FQL.ScheduleMicroButtonOverlaySync then
+            FQL.ScheduleMicroButtonOverlaySync(0.05)
+        end
         if FQL._needsTrackerCombatRefresh or FQL._hadCombatTrackerUpdate then
             FQL._needsTrackerCombatRefresh = false
             FQL._hadCombatTrackerUpdate = false
-            ScheduleTrackerRefresh()
+            ScheduleTrackerRefresh(true)
+        end
+        if FQL._needsStatusBarCombatRefresh then
+            FQL._needsStatusBarCombatRefresh = false
+            if FQL.ScheduleStatusBarRefresh then
+                FQL:ScheduleStatusBarRefresh()
+            end
         end
         return
     end
@@ -429,8 +473,29 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
     end
 
     if event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" or event == "UPDATE_FACTION" then
+        if InCombatLockdown and InCombatLockdown() then
+            FQL._needsStatusBarCombatRefresh = true
+            return
+        end
         if FQL.ScheduleStatusBarRefresh then
             FQL:ScheduleStatusBarRefresh()
+        end
+        return
+    end
+
+    if event == "UI_SCALE_CHANGED" or event == "DISPLAY_SIZE_CHANGED" then
+        if FQL.ScheduleMicroButtonOverlaySync then
+            FQL.ScheduleMicroButtonOverlaySync(0.05)
+        end
+        if FQL.ScheduleStatusBarRefresh then
+            FQL:ScheduleStatusBarRefresh()
+        end
+        return
+    end
+
+    if event == "UPDATE_OVERRIDE_ACTIONBAR" or event == "UPDATE_BONUS_ACTIONBAR" then
+        if FQL.ScheduleMicroButtonOverlaySync then
+            FQL.ScheduleMicroButtonOverlaySync(0.05)
         end
         return
     end
