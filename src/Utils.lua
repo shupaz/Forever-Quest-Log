@@ -273,6 +273,9 @@ end
 
 local function CanChangeFrame(f)
     if not f then return false end
+    if f.IsForbidden and f:IsForbidden() then
+        return false
+    end
     if InCombatLockdown and InCombatLockdown() and f.IsProtected and f:IsProtected() then
         return false
     end

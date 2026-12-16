@@ -4,6 +4,14 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.18] - 2026-12-15
+
+### Fixed
+- **Objective Tracker Formatting During Combat**: Restored per-frame `CanRelayoutTrackerInCombat()` checks in `src/Tracker.lua` and removed the blanket `InCombatLockdown()` bailouts in `ApplyTrackerZoneLayout()`, `RefreshObjectiveTracker()`, and `ScheduleTrackerRefresh()` (`src/Init.lua`) so unprotected tracker blocks preserve zone headers, sorting, difficulty colors, `[level]` tags, overflow blocks, click overlays, and scrollbar live during combat without reintroducing Battleground/EditMode taint (`ObjectiveTrackerFrame` scaling, mousewheel hooks, and tracker module hooking remain out-of-combat only). When any tracked quest includes a protected usable quest-item button, font/level/color text styling still stays applied while anchor changes defer cleanly to `PLAYER_REGEN_ENABLED`.
+- **Forbidden Frame Guard**: Added an `IsForbidden()` check to `CanChangeFrame()` in `src/Utils.lua` alongside `IsProtected()`.
+
+---
+
 ## [v1.0.17] - 2026-12-15
 
 ### Changed

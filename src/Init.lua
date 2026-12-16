@@ -213,10 +213,6 @@ local function ScheduleTrackerRefresh(forceRebuild)
     if forceRebuild then
         trackerForceRebuildPending = true
     end
-    if InCombatLockdown and InCombatLockdown() then
-        FQL._needsTrackerCombatRefresh = true
-        return
-    end
     if trackerRefreshQueued then return end
     trackerRefreshQueued = true
     if C_Timer and C_Timer.After then

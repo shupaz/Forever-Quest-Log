@@ -707,6 +707,7 @@ function FQL:EnsureTrackerHeaderZoneButton(tracker)
     if not tracker or not tracker.Header then return end
     local ts = TS(tracker)
     if ts.headerZoneBtn then return end
+    if not CanChangeFrame(tracker.Header) then return end
     local header = tracker.Header
     local minBtn = header.MinimizeButton or header.FilterButton
     local btn = CreateFrame("Button", nil, header)
@@ -2173,23 +2174,34 @@ local function HideCustomTrackerOverlays(tracker)
     end
 end
 
+local function CanRelayoutTrackerInCombat(tracker, contents, questBlocks)
+    if not (InCombatLockdown and InCombatLockdown()) then
+        return true
+    end
+    if not CanChangeFrame(contents) or (tracker ~= contents and not CanChangeFrame(tracker)) then
+        return false
+    end
+    for _, entry in ipairs(questBlocks) do
+        local b = entry.block
+        if b and not CustomOverflowBlocks[b] then
+            if not CanChangeFrame(b) then
+                return false
+            end
+            for _, att in ipairs(entry.attachments or {}) do
+                if not CanChangeFrame(att) then
+                    return false
+                end
+            end
+        end
+    end
+    return true
+end
+
 function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     if not tracker or self._inTrackerLayout then return end
     local contents = tracker.ContentsFrame or tracker
     if not contents then return end
     local ts = TS(tracker)
-
-    -- Never mutate Blizzard ObjectiveTracker frames, blocks, or heights during combat lockdown.
-    -- Hide only FQL's own private overlays if Blizzard re-laid out mid-combat so they never
-    -- visually overlap native blocks, then restore cleanly on PLAYER_REGEN_ENABLED.
-    if InCombatLockdown and InCombatLockdown() then
-        self._needsTrackerCombatRefresh = true
-        self._hadCombatTrackerUpdate = true
-        if fromBlizzardLayout then
-            HideCustomTrackerOverlays(tracker)
-        end
-        return
-    end
 
     AttachTrackerMouseWheel(contents, tracker)
 
@@ -2242,7 +2254,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
 
     if (tracker.IsCollapsed and tracker:IsCollapsed()) or not contents:IsShown() then
         HideCustomTrackerOverlays(tracker)
-        if ts.headerZoneBtn then ts.headerZoneBtn:Hide() end
+        if ts.headerZoneBtn and CanChangeFrame(ts.headerZoneBtn) then ts.headerZoneBtn:Hide() end
         return
     end
 
@@ -2259,6 +2271,24 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     end
 
     local questBlocks, topBanners = CollectTrackerBlocksAndAttachments(tracker, questToZone, titleToQuestID)
+
+    if InCombatLockdown and InCombatLockdown() then
+        self._hadCombatTrackerUpdate = true
+        if not CanRelayoutTrackerInCombat(tracker, contents, questBlocks) then
+            self._needsTrackerCombatRefresh = true
+            -- Still apply non-protected text/font styling while deferring anchor changes
+            for _, entry in ipairs(questBlocks) do
+                if entry.block and not CustomOverflowBlocks[entry.block] then
+                    ApplyFontToTrackerBlock(entry.block, fontPath)
+                    ApplyBlockHeaderColor(entry.block, entry.questID, questToZone[entry.questID])
+                end
+            end
+            if fromBlizzardLayout then
+                HideCustomTrackerOverlays(tracker)
+            end
+            return
+        end
+    end
 
     local defaultLeftOffset = 0
     local defaultRightOffset = 0
@@ -2322,7 +2352,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
 
     if #questBlocks == 0 then
         HideCustomTrackerOverlays(tracker)
-        if ts.headerZoneBtn then ts.headerZoneBtn:Hide() end
+        if ts.headerZoneBtn and CanChangeFrame(ts.headerZoneBtn) then ts.headerZoneBtn:Hide() end
         return
     end
 
@@ -2330,12 +2360,12 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     local isFlatList = (sortMode == "LEVEL" or sortMode == "LEVEL_DESC" or sortMode == "ALPHA")
 
     if isFlatList then
-        if ts.headerZoneBtn then
+        if ts.headerZoneBtn and CanChangeFrame(ts.headerZoneBtn) then
             ts.headerZoneBtn:Hide()
         end
     else
         self:EnsureTrackerHeaderZoneButton(tracker)
-        if ts.headerZoneBtn then
+        if ts.headerZoneBtn and CanChangeFrame(ts.headerZoneBtn) then
             ts.headerZoneBtn:Show()
         end
     end
@@ -2938,11 +2968,11 @@ local function SetupObjectiveTrackerHooks()
 end
 
 function FQL:RefreshObjectiveTracker()
-    if InCombatLockdown and InCombatLockdown() then
-        self._needsTrackerCombatRefresh = true
-        return
+    if not (InCombatLockdown and InCombatLockdown()) then
+        SetupObjectiveTrackerHooks()
+    else
+        self._hadCombatTrackerUpdate = true
     end
-    SetupObjectiveTrackerHooks()
     if _G.QuestObjectiveTracker then
         self:ApplyTrackerZoneLayout(_G.QuestObjectiveTracker, false)
     end
