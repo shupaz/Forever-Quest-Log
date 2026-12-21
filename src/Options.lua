@@ -576,7 +576,12 @@ local function BuildOptionsContent(panel)
         local function Refresh()
             local enabled = (not predicateFn) or predicateFn()
             local db = shupazForeverQuestLogDB or {}
-            local checked = (db[key] ~= nil) and (db[key] == true) or (DB_DEFAULTS[key] ~= false)
+            local checked
+            if db[key] ~= nil then
+                checked = (db[key] == true)
+            else
+                checked = (DB_DEFAULTS[key] == true)
+            end
             cb:SetChecked(checked)
             cb:SetEnabled(enabled)
             cb:SetAlpha(enabled and 1.0 or 0.45)

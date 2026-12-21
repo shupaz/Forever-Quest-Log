@@ -4,6 +4,13 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.19] - 2026-12-21
+
+### Fixed
+- **Options Checkboxes Staying Visually Checked**: Replaced the Lua `and/or` ternary expression in `AddCheckbox` → `Refresh()` (`src/Options.lua`) with an explicit `if db[key] ~= nil` branch so unchecking default-`true` options (such as **Auto-Track Accepted Quests**) no longer falls through to the default value and snaps the checkmark back on.
+
+---
+
 ## [v1.0.18] - 2026-12-15
 
 ### Fixed
