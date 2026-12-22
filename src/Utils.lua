@@ -5,7 +5,7 @@ end
 _G.shupaz_ForeverQuestLog = FQL
 
 FQL.ADDON_NAME = ADDON_NAME or "shupaz_ForeverQuestLog"
-FQL.VERSION = "1.0.16"
+FQL.VERSION = "1.0.20"
 
 local MIN_SCALE, MAX_SCALE = 0.6, 1.6
 local DEFAULT_WIDTH, DEFAULT_HEIGHT = 730, 520
@@ -28,6 +28,8 @@ local DB_DEFAULTS = {
     trackerSortMode = "AUTO",
     trackerCurrentZoneFirst = true,
     trackerShowZoneCount = true,
+    trackerHideAllObjectivesHeader = true,
+    trackerHideQuestsHeader = false,
     trackerScale = 1.0,
     trackerFont = "DEFAULT",
     trackerFontScale = 1.0,

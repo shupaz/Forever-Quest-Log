@@ -4,6 +4,16 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.20] - 2026-12-22
+
+### Added
+- **Hide Objective Tracker Header Bars**: Added two new options under **Objective Tracker** in `/fql options` (`src/Options.lua`, `src/Tracker.lua`, `src/Utils.lua`):
+  - **Hide 'All Objectives' Header** (`trackerHideAllObjectivesHeader`, enabled by default): Hides the top `All Objectives` container header bar and collapses its height so tracked quests sit cleanly at the top of the tracker.
+  - **Hide 'Quests' Header** (`trackerHideQuestsHeader`, disabled by default): Hides the `Quests` module header bar above your tracked quests and reclaims its vertical height for tracked quests.
+  - Both headers automatically reappear whenever their respective tracker/module is collapsed so you can always expand it, and cleanly restore their original height, visibility, and anchors when unchecked or reset to defaults.
+
+---
+
 ## [v1.0.19] - 2026-12-21
 
 ### Fixed

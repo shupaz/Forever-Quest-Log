@@ -25,6 +25,7 @@ local MAX_SCALE               = FQL.MAX_SCALE or 1.6
 local TState = setmetatable({}, { __mode = "k" })
 local BState = setmetatable({}, { __mode = "k" })
 local FState = setmetatable({}, { __mode = "k" })
+local HState = setmetatable({}, { __mode = "k" })
 local WheelHooked = setmetatable({}, { __mode = "k" })
 local CustomZoneHeaders = setmetatable({}, { __mode = "k" })
 local CustomOverflowBlocks = setmetatable({}, { __mode = "k" })
@@ -1600,7 +1601,134 @@ local function SetScaleRawSafe(frameObj, scale)
     end
 end
 
+local function ApplySingleHeaderHiddenState(hdr, shouldHide, ownerFrame, contentsFrame)
+    if not hdr or (hdr.IsForbidden and hdr:IsForbidden()) then return end
+    local isCollapsed = (ownerFrame and ownerFrame.IsCollapsed and ownerFrame:IsCollapsed()) == true
+    local hideNow = (shouldHide == true) and (not isCollapsed)
+    local hs = HState[hdr]
+
+    if not hideNow then
+        if not hs or not hs.hiddenByFQL then return end
+        if not CanChangeFrame(hdr) then
+            FQL._needsTrackerCombatRefresh = true
+            return
+        end
+        hs.hiddenByFQL = nil
+        if hs.origHeight and hs.origHeight > 4 then
+            pcall(hdr.SetHeight, hdr, hs.origHeight)
+        end
+        pcall(hdr.SetAlpha, hdr, hs.origAlpha or 1)
+        pcall(hdr.Show, hdr)
+        if contentsFrame and hs.shiftedContents and CanChangeFrame(contentsFrame) then
+            if type(hs.origContentsPoints) == "table" and #hs.origContentsPoints > 0 then
+                contentsFrame:ClearAllPoints()
+                for _, pt in ipairs(hs.origContentsPoints) do
+                    contentsFrame:SetPoint(pt.p, pt.rel, pt.rp, pt.x, pt.y)
+                end
+            end
+            hs.shiftedContents = nil
+        end
+        return
+    end
+
+    if not hs then
+        hs = {}
+        HState[hdr] = hs
+    end
+    hs.ownerFrame = ownerFrame
+
+    local curH = SafeNum(hdr:GetHeight())
+    if not hs.origHeight and curH and curH > 4 then
+        hs.origHeight = curH
+    end
+    if hs.origAlpha == nil then
+        hs.origAlpha = SafeNum(hdr:GetAlpha()) or 1
+    end
+
+    if not hs.onShowHooked and not (InCombatLockdown and InCombatLockdown()) and type(hdr.HookScript) == "function" then
+        hs.onShowHooked = true
+        hdr:HookScript("OnShow", function(self)
+            local s = HState[self]
+            if not s or not s.hiddenByFQL then return end
+            local owner = s.ownerFrame
+            if owner and owner.IsCollapsed and owner:IsCollapsed() then
+                return
+            end
+            if CanChangeFrame(self) then
+                pcall(self.SetAlpha, self, 0)
+                pcall(self.SetHeight, self, 0.01)
+                pcall(self.Hide, self)
+            else
+                FQL._needsTrackerCombatRefresh = true
+            end
+        end)
+    end
+
+    if not CanChangeFrame(hdr) then
+        FQL._needsTrackerCombatRefresh = true
+        return
+    end
+
+    hs.hiddenByFQL = true
+    pcall(hdr.SetAlpha, hdr, 0)
+    pcall(hdr.SetHeight, hdr, 0.01)
+    pcall(hdr.Hide, hdr)
+
+    if contentsFrame and not hs.shiftedContents and CanChangeFrame(contentsFrame) and type(contentsFrame.GetPoint) == "function" then
+        local numPts = (contentsFrame.GetNumPoints and contentsFrame:GetNumPoints()) or 0
+        if numPts > 0 then
+            local p1, rel1, rp1, ox1, oy1 = contentsFrame:GetPoint(1)
+            local oyNum = SafeNum(oy1)
+            if rel1 == ownerFrame and oyNum and oyNum < -4 then
+                local saved = {}
+                for i = 1, numPts do
+                    local p, rel, rp, x, y = contentsFrame:GetPoint(i)
+                    saved[#saved + 1] = { p = p, rel = rel, rp = rp, x = x, y = y }
+                end
+                hs.origContentsPoints = saved
+                contentsFrame:ClearAllPoints()
+                for i, pt in ipairs(saved) do
+                    if i == 1 then
+                        contentsFrame:SetPoint(pt.p, pt.rel, pt.rp, pt.x, 0)
+                    else
+                        contentsFrame:SetPoint(pt.p, pt.rel, pt.rp, pt.x, pt.y)
+                    end
+                end
+                hs.shiftedContents = true
+            end
+        end
+    end
+end
+
+function FQL:ApplyTrackerHeaderVisibility(tracker)
+    local db = shupazForeverQuestLogDB or {}
+    local defaults = FQL.DB_DEFAULTS or {}
+    local hideAllObj
+    if db.trackerHideAllObjectivesHeader ~= nil then
+        hideAllObj = (db.trackerHideAllObjectivesHeader == true)
+    else
+        hideAllObj = (defaults.trackerHideAllObjectivesHeader == true)
+    end
+    local hideQuests
+    if db.trackerHideQuestsHeader ~= nil then
+        hideQuests = (db.trackerHideQuestsHeader == true)
+    else
+        hideQuests = (defaults.trackerHideQuestsHeader == true)
+    end
+
+    local container = _G.ObjectiveTrackerFrame
+    if container and container.Header then
+        ApplySingleHeaderHiddenState(container.Header, hideAllObj, container, nil)
+    end
+
+    local qTracker = tracker or _G.QuestObjectiveTracker
+    if qTracker and (qTracker == _G.QuestObjectiveTracker or not _G.QuestObjectiveTracker) and qTracker.Header then
+        ApplySingleHeaderHiddenState(qTracker.Header, hideQuests, qTracker, qTracker.ContentsFrame)
+    end
+end
+
 function FQL:ApplyTrackerStyle(tracker)
+    self:ApplyTrackerHeaderVisibility(tracker)
     local tScale = (shupazForeverQuestLogDB and tonumber(shupazForeverQuestLogDB.trackerScale)) or 1.0
     if tScale < MIN_SCALE then tScale = MIN_SCALE end
     if tScale > MAX_SCALE then tScale = MAX_SCALE end
@@ -1767,7 +1895,8 @@ local function GetMaxTrackerContentsHeight(tracker, contents)
         containerMax = 540
     end
 
-    local hdrH = (tracker.Header and SafeNum(tracker.Header:GetHeight())) or 26
+    local hdrHidden = tracker.Header and HState[tracker.Header] and HState[tracker.Header].hiddenByFQL
+    local hdrH = hdrHidden and 0 or ((tracker.Header and SafeNum(tracker.Header:GetHeight())) or 26)
     local usedAbove = hdrH
     local cTop = container and container.GetTop and SafeNum(container:GetTop())
     local myTop = (contents and contents.GetTop and SafeNum(contents:GetTop())) or (tracker.GetTop and SafeNum(tracker:GetTop()))
@@ -2261,6 +2390,7 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     self._inTrackerLayout = true
 
     local function RunTrackerZoneLayout()
+    self:ApplyTrackerHeaderVisibility(tracker)
     local fontPath = self:GetTrackerFontPath()
     local questToZone, zoneOrder = self:GetQuestZoneLookup()
     local titleToQuestID = {}
@@ -2359,7 +2489,8 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
     local sortMode = self:GetTrackerSortMode()
     local isFlatList = (sortMode == "LEVEL" or sortMode == "LEVEL_DESC" or sortMode == "ALPHA")
 
-    if isFlatList then
+    local questsHeaderHidden = tracker.Header and HState[tracker.Header] and HState[tracker.Header].hiddenByFQL
+    if isFlatList or questsHeaderHidden then
         if ts.headerZoneBtn and CanChangeFrame(ts.headerZoneBtn) then
             ts.headerZoneBtn:Hide()
         end
@@ -2862,7 +2993,8 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
         end
     end
     if tracker ~= contents and CanChangeFrame(tracker) then
-        local hdrH = (tracker.Header and SafeNum(tracker.Header:GetHeight())) or 26
+        local hdrHidden = tracker.Header and HState[tracker.Header] and HState[tracker.Header].hiddenByFQL
+        local hdrH = hdrHidden and 0 or ((tracker.Header and SafeNum(tracker.Header:GetHeight())) or 26)
         local targetTrackerH = hdrH + finalHeight + 6
         local curTH = SafeNum(tracker:GetHeight())
         if not curTH or math.abs(curTH - targetTrackerH) > 0.5 then
@@ -2944,14 +3076,26 @@ local function HookSingleTrackerModule(tracker)
             end
         end)
     end
+    if type(tracker.SetCollapsed) == "function" then
+        hooksecurefunc(tracker, "SetCollapsed", function(self)
+            FQL:ApplyTrackerHeaderVisibility(self)
+        end)
+    end
 end
 
 local legacyClickHooked = false
+local containerCollapseHooked = false
 
 local function SetupObjectiveTrackerHooks()
     if InCombatLockdown and InCombatLockdown() then
         FQL._needsTrackerCombatRefresh = true
         return
+    end
+    if _G.ObjectiveTrackerFrame and type(_G.ObjectiveTrackerFrame.SetCollapsed) == "function" and not containerCollapseHooked then
+        containerCollapseHooked = true
+        hooksecurefunc(_G.ObjectiveTrackerFrame, "SetCollapsed", function()
+            FQL:ApplyTrackerHeaderVisibility()
+        end)
     end
     if _G.QuestObjectiveTracker then
         HookSingleTrackerModule(_G.QuestObjectiveTracker)
@@ -2973,6 +3117,7 @@ function FQL:RefreshObjectiveTracker()
     else
         self._hadCombatTrackerUpdate = true
     end
+    self:ApplyTrackerHeaderVisibility()
     if _G.QuestObjectiveTracker then
         self:ApplyTrackerZoneLayout(_G.QuestObjectiveTracker, false)
     end

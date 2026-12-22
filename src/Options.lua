@@ -1369,6 +1369,20 @@ local function BuildOptionsContent(panel)
         nil
     )
 
+    AddCheckbox(
+        "trackerHideAllObjectivesHeader",
+        "Hide 'All Objectives' Header",
+        "Hides the top 'All Objectives' header bar above the Objective Tracker. Automatically reappears if the tracker is collapsed so you can expand it.",
+        function() FQL:RefreshObjectiveTracker() end
+    )
+
+    AddCheckbox(
+        "trackerHideQuestsHeader",
+        "Hide 'Quests' Header",
+        "Hides the 'Quests' section header bar above your tracked quests. Automatically reappears if the Quests module is collapsed so you can expand it.",
+        function() FQL:RefreshObjectiveTracker() end
+    )
+
     -- ========================================================
     -- Section 3: World Map
     -- ========================================================
