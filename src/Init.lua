@@ -314,6 +314,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         if arg1 == "Blizzard_ObjectiveTracker" then
             SetupObjectiveTrackerHooks()
             ScheduleTrackerRefresh()
+        elseif arg1 == "Spoken" or arg1 == "Spoken_Quests" then
+            if FQL.EnsureSpokenCallbacks then
+                FQL.EnsureSpokenCallbacks()
+            end
         end
         if FQL.HookKnownPanels then
             FQL:HookKnownPanels()
@@ -355,6 +359,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1, arg2)
         SetupObjectiveTrackerHooks()
         FQL:CreateMainFrame()
         pcall(FQL.CreateOptionsPanel, FQL)
+        if FQL.EnsureSpokenCallbacks then
+            FQL.EnsureSpokenCallbacks()
+        end
         ScheduleTrackerRefresh()
         if FQL.ScheduleStatusBarRefresh then
             FQL:ScheduleStatusBarRefresh()

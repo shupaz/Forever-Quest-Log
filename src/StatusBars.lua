@@ -527,6 +527,9 @@ function FQL:RefreshStatusBars()
     CollectAndUpdateBars(_G.MainStatusTrackingBarContainer, 0)
     CollectAndUpdateBars(_G.SecondaryStatusTrackingBarContainer, 0)
     CollectAndUpdateBars(_G.StatusTrackingBarManager, 0)
+    if _G.BT4BarStatus then
+        CollectAndUpdateBars(_G.BT4BarStatus, 0)
+    end
 end
 
 function FQL:ScheduleStatusBarRefresh()

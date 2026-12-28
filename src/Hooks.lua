@@ -97,6 +97,10 @@ local function SyncMicroButtonOverlay()
         microButtonOverlay:Hide()
         return
     end
+    if mb.GetEffectiveAlpha and (mb:GetEffectiveAlpha() or 1) <= 0.01 then
+        microButtonOverlay:Hide()
+        return
+    end
 
     local okR, left, bottom, width, height = pcall(mb.GetRect, mb)
     if not okR or not left or not bottom or not width or not height or width <= 1 or height <= 1 then

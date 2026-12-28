@@ -5,7 +5,7 @@ end
 _G.shupaz_ForeverQuestLog = FQL
 
 FQL.ADDON_NAME = ADDON_NAME or "shupaz_ForeverQuestLog"
-FQL.VERSION = "1.0.20"
+FQL.VERSION = "1.0.21"
 
 local MIN_SCALE, MAX_SCALE = 0.6, 1.6
 local DEFAULT_WIDTH, DEFAULT_HEIGHT = 730, 520
@@ -1357,3 +1357,123 @@ FQL.AbandonSelectedQuest      = AbandonSelectedQuest
 FQL.AbandonAllQuests          = AbandonAllQuests
 FQL.ShareSelectedQuest        = ShareSelectedQuest
 FQL.ShowQuestOnWorldMap       = ShowQuestOnWorldMap
+
+-- ============================================================
+-- Optional AddOn Compatibility: Spoken (VoiceOver) Public API
+-- ============================================================
+
+local spokenCallbacksRegistered = false
+
+local function EnsureSpokenCallbacks()
+    if spokenCallbacksRegistered then return end
+    local sp = _G.Spoken
+    if type(sp) ~= "table" or type(sp.RegisterCallback) ~= "function" then return end
+    spokenCallbacksRegistered = true
+
+    local function RefreshPlaybackStates()
+        if FQL.RefreshSpokenDetailButton then
+            FQL:RefreshSpokenDetailButton(false)
+        end
+        if FQL.RefreshSpokenTrackerButtons then
+            FQL:RefreshSpokenTrackerButtons(false)
+        end
+    end
+
+    local function RefreshAvailability()
+        if FQL.RefreshSpokenDetailButton then
+            FQL:RefreshSpokenDetailButton(true)
+        end
+        if FQL.RefreshSpokenTrackerButtons then
+            FQL:RefreshSpokenTrackerButtons(true)
+        end
+    end
+
+    pcall(sp.RegisterCallback, sp, "AUDIO_CHANGED", RefreshPlaybackStates)
+    pcall(sp.RegisterCallback, sp, "PLAY_BUTTONS_SWITCHED", RefreshAvailability)
+    pcall(sp.RegisterCallback, sp, "VOICE_PACKS_LOADED", RefreshAvailability)
+    pcall(sp.RegisterCallback, sp, "PART_SWITCHED", function(key)
+        if not key or key == "quests" then
+            RefreshAvailability()
+        end
+    end)
+end
+
+local function CanShowSpokenQuestButton(place, questID)
+    local sp = _G.Spoken
+    if type(sp) ~= "table" then return false end
+    questID = SafeNum(questID)
+    if not questID or questID <= 0 then return false end
+
+    EnsureSpokenCallbacks()
+
+    if type(sp.IsPartOn) == "function" then
+        local ok, on = pcall(sp.IsPartOn, sp, "quests")
+        if not ok or not on then return false end
+    end
+    if place and type(sp.ShowsPlayButtons) == "function" then
+        local ok, shown = pcall(sp.ShowsPlayButtons, sp, place)
+        if not ok or not shown then return false end
+    end
+    if type(sp.HasStory) ~= "function" then return false end
+    local okH, has = pcall(sp.HasStory, sp, "quest", questID)
+    return okH and has == true
+end
+
+local function IsSpokenQuestPlaying(questID)
+    local sp = _G.Spoken
+    questID = SafeNum(questID)
+    if type(sp) ~= "table" or not questID or questID <= 0 or type(sp.IsPlayingStory) ~= "function" then
+        return false
+    end
+    local ok, playing = pcall(sp.IsPlayingStory, sp, "quest", questID)
+    return ok and playing == true
+end
+
+local function ToggleSpokenQuestStory(questID)
+    local sp = _G.Spoken
+    questID = SafeNum(questID)
+    if type(sp) ~= "table" or not questID or questID <= 0 then return false end
+    EnsureSpokenCallbacks()
+    if IsSpokenQuestPlaying(questID) then
+        if type(sp.StopStory) == "function" then
+            pcall(sp.StopStory, sp, "quest", questID)
+        end
+        return false
+    elseif type(sp.PlayStory) == "function" then
+        pcall(sp.PlayStory, sp, "quest", questID)
+        return true
+    end
+    return false
+end
+
+local function SyncSpokenButtonVisual(btn, questID)
+    if not btn then return end
+    local playing = IsSpokenQuestPlaying(questID)
+    btn._spokenPlaying = playing
+    if type(btn.SetState) == "function" then
+        pcall(btn.SetState, btn, playing and "stop" or "play")
+    elseif type(btn.SetPlaying) == "function" then
+        pcall(btn.SetPlaying, btn, playing)
+    elseif btn._fallbackIcon then
+        btn._fallbackIcon:SetTexture(playing and "Interface\\COMMON\\VOICECHAT-ON" or "Interface\\COMMON\\VOICECHAT-SPEAKER")
+    end
+end
+
+local function ShowSpokenPlayTooltip(btn, questID)
+    if not GameTooltip or not btn then return end
+    local playing = IsSpokenQuestPlaying(questID)
+    GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+    GameTooltip:SetText(playing and "Stop Quest Audio (Spoken)" or "Play Quest Audio (Spoken)", 1, 0.82, 0)
+    GameTooltip:AddLine(
+        playing and "Click to stop Spoken quest narration." or "Click to play Spoken quest narration.",
+        1, 1, 1, true
+    )
+    GameTooltip:Show()
+end
+
+FQL.EnsureSpokenCallbacks      = EnsureSpokenCallbacks
+FQL.CanShowSpokenQuestButton   = CanShowSpokenQuestButton
+FQL.IsSpokenQuestPlaying       = IsSpokenQuestPlaying
+FQL.ToggleSpokenQuestStory     = ToggleSpokenQuestStory
+FQL.SyncSpokenButtonVisual     = SyncSpokenButtonVisual
+FQL.ShowSpokenPlayTooltip      = ShowSpokenPlayTooltip

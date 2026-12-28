@@ -1254,6 +1254,94 @@ local function UpdateOverflowPOIStyle(poi, completeState, isSuperTracked)
     end
 end
 
+local function UpdateOverflowSpokenButton(block, tracker, qid, baseLevel)
+    if not block then return end
+    local canShow = FQL.CanShowSpokenQuestButton and FQL.CanShowSpokenQuestButton("tracker", qid)
+    if not canShow then
+        if block.spokenPlayBtn then
+            block.spokenPlayBtn:Hide()
+        end
+        return
+    end
+
+    local btn = block.spokenPlayBtn
+    if not btn then
+        btn = CreateFrame("Button", nil, block)
+        btn:SetSize(14, 14)
+        btn:SetHitRectInsets(1, 1, 1, 1)
+        btn:EnableMouse(true)
+        btn:RegisterForClicks("LeftButtonUp")
+        btn:EnableMouseWheel(true)
+
+        local sp = _G.Spoken
+        local dressed = false
+        if type(sp) == "table" and type(sp.DressBoxButton) == "function" then
+            local ok = pcall(sp.DressBoxButton, sp, btn)
+            if ok then
+                if type(btn.SetBox) == "function" then
+                    pcall(btn.SetBox, btn, "QuestLog-icon-ticksquare", 14, 14)
+                end
+                local back = btn:CreateTexture(nil, "BACKGROUND", nil, -1)
+                back:SetPoint("TOPLEFT", 1, -1)
+                back:SetPoint("BOTTOMRIGHT", -1, 1)
+                back:SetColorTexture(0, 0, 0, 0.6)
+                dressed = true
+            end
+        end
+        if not dressed then
+            local bg = btn:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints()
+            bg:SetColorTexture(0, 0, 0, 0.65)
+            local icon = btn:CreateTexture(nil, "ARTWORK")
+            icon:SetPoint("TOPLEFT", 1, -1)
+            icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            icon:SetTexture("Interface\\COMMON\\VOICECHAT-SPEAKER")
+            btn._fallbackIcon = icon
+        end
+
+        btn:SetScript("OnMouseWheel", function(_, delta)
+            if FQL and FQL.ScrollTrackerByDelta then
+                FQL:ScrollTrackerByDelta(tracker, delta)
+            end
+        end)
+        btn:SetScript("OnClick", function(self)
+            local clickQID = SafeNum(self.questID)
+            if not clickQID or clickQID <= 0 then return end
+            PlayClickSound()
+            if FQL.ToggleSpokenQuestStory then
+                FQL.ToggleSpokenQuestStory(clickQID)
+            end
+            if FQL.SyncSpokenButtonVisual then
+                FQL.SyncSpokenButtonVisual(self, clickQID)
+            end
+            if GameTooltip and GameTooltip:GetOwner() == self and FQL.ShowSpokenPlayTooltip then
+                FQL.ShowSpokenPlayTooltip(self, clickQID)
+            end
+        end)
+        btn:HookScript("OnEnter", function(self)
+            if FQL.ShowSpokenPlayTooltip then
+                FQL.ShowSpokenPlayTooltip(self, self.questID)
+            end
+        end)
+        btn:HookScript("OnLeave", function(self)
+            if GameTooltip and GameTooltip:GetOwner() == self then
+                GameTooltip:Hide()
+            end
+        end)
+
+        block.spokenPlayBtn = btn
+    end
+
+    btn.questID = qid
+    btn:ClearAllPoints()
+    btn:SetPoint("TOPRIGHT", block, "TOPRIGHT", 0, 0)
+    btn:SetFrameLevel((baseLevel or (block.GetFrameLevel and block:GetFrameLevel()) or 5) + 3)
+    if FQL.SyncSpokenButtonVisual then
+        FQL.SyncSpokenButtonVisual(btn, qid)
+    end
+    btn:Show()
+end
+
 local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, width)
     local ts = TS(tracker)
     ts.overflowBlocks = ts.overflowBlocks or {}
@@ -1461,6 +1549,8 @@ local function AcquireOverflowQuestBlock(tracker, contents, index, qid, qMeta, w
         UpdateOverflowPOIStyle(poi, qMeta and qMeta.completeState, isSuperTracked)
         poi:Show()
     end
+
+    UpdateOverflowSpokenButton(block, tracker, qid, targetLevel)
 
     if nativeSample and nativeSample.headerFont then
         ApplyOverflowBaseFont(block.HeaderText, nativeSample.headerFont, nativeSample.headerSize, nativeSample.headerFlags)
@@ -2910,6 +3000,9 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
                             b.poiButton:EnableMouse(true)
                             b.poiButton:SetFrameLevel(ovLevel + 1)
                         end
+                        if b.spokenPlayBtn and b.spokenPlayBtn:IsShown() then
+                            b.spokenPlayBtn:SetFrameLevel(ovLevel + 3)
+                        end
                     end
                     if bHeight and bHeight > 8 then
                         b:SetHeight(bHeight)
@@ -2929,6 +3022,9 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
                 -- Place a transparent addon-owned click overlay over native block headers so
                 -- Left/Right/Shift clicks open ForeverQuestLog without overwriting Blizzard's
                 -- QuestObjectiveTracker.OnBlockHeaderClick method table key.
+                -- Keep ov at the lowest level above HeaderButton (baseLevel + 1) and keep any
+                -- visible third-party child buttons (e.g. Spoken's Play button at blockLevel + 3)
+                -- strictly above ov so they remain clickable.
                 if not CustomOverflowBlocks[b] then
                     clickOverlayIdx = clickOverlayIdx + 1
                     local ov = AcquireTrackerClickOverlay(tracker, contents, clickOverlayIdx)
@@ -2940,10 +3036,16 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
                     ov.targetBlock = b
 
                     local anchorRegion = b.HeaderText or b.HeaderButton or b
+                    local bStrata = (b.GetFrameStrata and b:GetFrameStrata())
+                        or (contents and contents.GetFrameStrata and contents:GetFrameStrata())
+                    if ov.SetFrameStrata and bStrata then
+                        ov:SetFrameStrata(bStrata)
+                    end
                     local baseLevel = (b.HeaderButton and b.HeaderButton.GetFrameLevel and SafeNum(b.HeaderButton:GetFrameLevel()))
                         or (b.GetFrameLevel and SafeNum(b:GetFrameLevel()))
                         or ((contents and contents.GetFrameLevel and SafeNum(contents:GetFrameLevel())) or 5)
-                    ov:SetFrameLevel(baseLevel + 5)
+                    local ovLevel = baseLevel + 1
+                    ov:SetFrameLevel(ovLevel)
                     ov:ClearAllPoints()
                     if anchorRegion == b then
                         ov:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
@@ -2954,6 +3056,23 @@ function FQL:ApplyTrackerZoneLayout(tracker, fromBlizzardLayout)
                         ov:SetPoint("BOTTOMRIGHT", anchorRegion, "BOTTOMRIGHT", 2, -2)
                     end
                     ov:Show()
+
+                    if b.GetChildren then
+                        for _, ch in ipairs({ b:GetChildren() }) do
+                            if ch ~= b.HeaderButton and ch ~= ov
+                                and ch ~= b.poiButton and ch ~= b.ItemButton and ch ~= b.itemButton
+                                and ch ~= b.rightEdgeFrame and ch ~= b.groupFinderButton
+                                and not CustomZoneHeaders[ch] and not CustomOverflowBlocks[ch] and not CustomClickOverlays[ch]
+                                and ch.IsShown and ch:IsShown()
+                                and ch.IsMouseEnabled and ch:IsMouseEnabled()
+                                and CanChangeFrame(ch) and not (ch.IsProtected and ch:IsProtected()) then
+                                local chLevel = (ch.GetFrameLevel and SafeNum(ch:GetFrameLevel())) or 0
+                                if chLevel <= ovLevel and ch.SetFrameLevel then
+                                    ch:SetFrameLevel(ovLevel + 2)
+                                end
+                            end
+                        end
+                    end
                 end
 
                 prevAnchorFrame = b
@@ -3108,6 +3227,47 @@ local function SetupObjectiveTrackerHooks()
         hooksecurefunc("ObjectiveTracker_OnBlockHeaderClick", function(block, mouseButton)
             HandleTrackerQuestClick(block, mouseButton)
         end)
+    end
+end
+
+function FQL:RefreshSpokenTrackerButtons(rebuildAvailability)
+    for _, tracker in ipairs({ _G.QuestObjectiveTracker, _G.CampaignQuestObjectiveTracker }) do
+        local ts = tracker and TState[tracker]
+        if ts then
+            if ts.overflowBlocks then
+                for _, ob in ipairs(ts.overflowBlocks) do
+                    if ob and ob:IsShown() and SafeNum(ob.questID) then
+                        if rebuildAvailability then
+                            UpdateOverflowSpokenButton(ob, tracker, ob.questID, ob:GetFrameLevel())
+                        elseif ob.spokenPlayBtn and ob.spokenPlayBtn:IsShown() and FQL.SyncSpokenButtonVisual then
+                            FQL.SyncSpokenButtonVisual(ob.spokenPlayBtn, ob.questID)
+                        end
+                    end
+                end
+            end
+            if rebuildAvailability and ts.clickOverlays then
+                for _, ov in ipairs(ts.clickOverlays) do
+                    local b = ov and ov:IsShown() and ov.targetBlock
+                    if b and b.GetChildren then
+                        local ovLevel = (ov.GetFrameLevel and SafeNum(ov:GetFrameLevel())) or 6
+                        for _, ch in ipairs({ b:GetChildren() }) do
+                            if ch ~= b.HeaderButton and ch ~= ov
+                                and ch ~= b.poiButton and ch ~= b.ItemButton and ch ~= b.itemButton
+                                and ch ~= b.rightEdgeFrame and ch ~= b.groupFinderButton
+                                and not CustomZoneHeaders[ch] and not CustomOverflowBlocks[ch] and not CustomClickOverlays[ch]
+                                and ch.IsShown and ch:IsShown()
+                                and ch.IsMouseEnabled and ch:IsMouseEnabled()
+                                and CanChangeFrame(ch) and not (ch.IsProtected and ch:IsProtected()) then
+                                local chLevel = (ch.GetFrameLevel and SafeNum(ch:GetFrameLevel())) or 0
+                                if chLevel <= ovLevel and ch.SetFrameLevel then
+                                    ch:SetFrameLevel(ovLevel + 2)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
     end
 end
 

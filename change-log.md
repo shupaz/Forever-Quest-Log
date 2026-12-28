@@ -4,6 +4,21 @@ All notable changes to **shupaz ForeverQuestLog** are documented in this file.
 
 ---
 
+## [v1.0.21] - 2026-12-28
+
+### Added
+- **Spoken AddOn Integration (Quest Details & Overflow Tracker Blocks)**: Added zero-dependency integration with Spoken's public API (`src/Utils.lua`, `src/QuestLog.lua`, `src/Tracker.lua`, `src/Init.lua`):
+  - Displays Spoken's `24×24` round Play/Stop button in the top-right of the standalone Quest Details pane (beside any special quest item button, with automatic title wrapping and live Play/Stop state updates).
+  - Displays matching `14×14` Spoken Play/Stop buttons on FQL's custom overflow tracker blocks (quests 26–40 beyond Blizzard's native 25-quest cap).
+  - Subscribes to Spoken's `AUDIO_CHANGED`, `PLAY_BUTTONS_SWITCHED`, `VOICE_PACKS_LOADED`, and `PART_SWITCHED` callbacks so button visibility and glyphs stay in sync automatically.
+
+### Fixed
+- **Spoken & Third-Party Objective Tracker Buttons Blocked by Click Overlay**: Lowered FQL's native tracker block click overlay (`AcquireTrackerClickOverlay`) in `src/Tracker.lua` from `baseLevel + 5` to `baseLevel + 1` (matching block strata) and ensured any visible, mouse-enabled, unprotected third-party child button attached to a tracker block sits strictly above our click overlay (`ovLevel + 2`), restoring click/hover access to Spoken's tracker Play buttons and other tracker addons.
+- **Bartender4 Status Bar Support**: Extended `RefreshStatusBars()` in `src/StatusBars.lua` to scan `_G.BT4BarStatus` so Enhanced XP & Reputation Bars work when Bartender4 reparents Blizzard's status bars.
+- **Mouseover MicroMenu Compatibility**: Updated `SyncMicroButtonOverlay()` in `src/Hooks.lua` to hide `shupaz_ForeverQuestLogMicroButtonOverlay` when `QuestLogMicroButton:GetEffectiveAlpha() <= 0.01`, preventing interference with mouseover-fading microbars in Bartender4, ElvUI, and Dominos.
+
+---
+
 ## [v1.0.20] - 2026-12-22
 
 ### Added

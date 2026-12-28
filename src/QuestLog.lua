@@ -2521,6 +2521,91 @@ function FQL:RefreshQuestList()
     end
 end
 
+local function UpdateQuestDetailSpokenButton(frame, questID)
+    if not frame or not frame.detailContent then return false end
+    local canShow = FQL.CanShowSpokenQuestButton and FQL.CanShowSpokenQuestButton("quest-log", questID)
+    if not canShow then
+        if frame.spokenPlayBtn then
+            frame.spokenPlayBtn:Hide()
+        end
+        return false
+    end
+
+    local btn = frame.spokenPlayBtn
+    if not btn then
+        local sp = _G.Spoken
+        if type(sp) == "table" and type(sp.CreateRoundButton) == "function" then
+            local ok, created = pcall(sp.CreateRoundButton, sp, frame.detailContent, "play", "shupaz_ForeverQuestLogSpokenPlayBtn")
+            if ok and created then
+                btn = created
+            end
+        end
+        if not btn then
+            btn = CreateFrame("Button", "shupaz_ForeverQuestLogSpokenPlayBtn", frame.detailContent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            btn:SetSize(24, 24)
+            SetBackdrop(btn, "Interface\\Buttons\\WHITE8X8", "Interface\\Tooltips\\UI-Tooltip-Border", 8, 2)
+            btn:SetBackdropColor(0.10, 0.08, 0.05, 0.95)
+            btn:SetBackdropBorderColor(0.65, 0.50, 0.20, 1)
+            local icon = btn:CreateTexture(nil, "ARTWORK")
+            icon:SetPoint("TOPLEFT", 3, -3)
+            icon:SetPoint("BOTTOMRIGHT", -3, 3)
+            icon:SetTexture("Interface\\COMMON\\VOICECHAT-SPEAKER")
+            btn._fallbackIcon = icon
+        end
+
+        btn:SetScript("OnClick", function(self)
+            local qid = SafeNum(self.questID)
+            if not qid or qid <= 0 then return end
+            PlayClickSound()
+            if FQL.ToggleSpokenQuestStory then
+                FQL.ToggleSpokenQuestStory(qid)
+            end
+            if FQL.SyncSpokenButtonVisual then
+                FQL.SyncSpokenButtonVisual(self, qid)
+            end
+            if GameTooltip and GameTooltip:GetOwner() == self and FQL.ShowSpokenPlayTooltip then
+                FQL.ShowSpokenPlayTooltip(self, qid)
+            end
+        end)
+        btn:HookScript("OnEnter", function(self)
+            if FQL.ShowSpokenPlayTooltip then
+                FQL.ShowSpokenPlayTooltip(self, self.questID)
+            end
+        end)
+        btn:HookScript("OnLeave", function(self)
+            if GameTooltip and GameTooltip:GetOwner() == self then
+                GameTooltip:Hide()
+            end
+        end)
+        frame.spokenPlayBtn = btn
+    end
+
+    btn.questID = questID
+    btn:ClearAllPoints()
+    if frame.specialItemBtn and frame.specialItemBtn:IsShown() then
+        btn:SetPoint("RIGHT", frame.specialItemBtn, "LEFT", -6, 0)
+    else
+        btn:SetPoint("TOPRIGHT", frame.detailContent, "TOPRIGHT", -2, -2)
+    end
+    btn:SetFrameLevel(((frame.detailContent.GetFrameLevel and frame.detailContent:GetFrameLevel()) or 5) + 4)
+    if FQL.SyncSpokenButtonVisual then
+        FQL.SyncSpokenButtonVisual(btn, questID)
+    end
+    btn:Show()
+    return true
+end
+
+function FQL:RefreshSpokenDetailButton(rebuildAvailability)
+    if not self.frame or not self.frame:IsShown() or not self.selectedQuestID then
+        return
+    end
+    if rebuildAvailability then
+        self:RefreshQuestDetail()
+    elseif self.frame.spokenPlayBtn and self.frame.spokenPlayBtn:IsShown() and FQL.SyncSpokenButtonVisual then
+        FQL.SyncSpokenButtonVisual(self.frame.spokenPlayBtn, self.selectedQuestID)
+    end
+end
+
 function FQL:RefreshQuestDetail()
     local frame = self.frame
     if not frame then return end
@@ -2539,6 +2624,7 @@ function FQL:RefreshQuestDetail()
         frame.noSelectionText:Show()
         frame.abandonBtn:Disable()
         frame.shareBtn:Disable()
+        if frame.spokenPlayBtn then frame.spokenPlayBtn:Hide() end
         if frame.linkChatBtn then frame.linkChatBtn:Disable() end
         frame.trackBtn:Disable()
         frame.mapBtn:Disable()
@@ -2602,6 +2688,8 @@ function FQL:RefreshQuestDetail()
         frame.specialItemBtn:Hide()
     end
 
+    local hasSpokenBtn = UpdateQuestDetailSpokenButton(frame, questID)
+
     -- Update Dedicated Wowhead URL Bar
     local questUrl = GetQuestWebURL(questID)
     if frame.wowheadBar and frame.wowheadBar.editBox then
@@ -2615,7 +2703,7 @@ function FQL:RefreshQuestDetail()
     end
 
     -- Title
-    local titleRightPad = frame.specialItemBtn:IsShown() and 44 or 0
+    local titleRightPad = (frame.specialItemBtn:IsShown() and 44 or 0) + (hasSpokenBtn and 32 or 0)
     frame.detailTitle:ClearAllPoints()
     frame.detailTitle:SetPoint("TOPLEFT", frame.detailContent, "TOPLEFT", 0, -y)
     frame.detailTitle:SetWidth(contentWidth - titleRightPad)
